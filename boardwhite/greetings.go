@@ -3,6 +3,7 @@ package boardwhite
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/boar-d-white-foundation/drone/db"
 	"github.com/boar-d-white-foundation/drone/iterx"
@@ -10,9 +11,8 @@ import (
 	tele "gopkg.in/telebot.v4"
 )
 
-func greetedUsersKey(chatID int64) string {
-	return fmt.Sprintf("boardwhite:greetings:%d:greeted_users", chatID)
-}
+// users usually join several chats at once, one greeting is enough
+const greetingsCooldown = 24 * time.Hour
 
 func (s *Service) OnGreetJoinedUser(ctx context.Context, c tele.Context) error {
 	msg, chat := c.Message(), c.Chat()
@@ -32,18 +32,20 @@ func (s *Service) OnGreetJoinedUser(ctx context.Context, c tele.Context) error {
 		return nil
 	}
 
-	key := greetedUsersKey(chat.ID)
 	return s.database.Do(ctx, func(tx db.Tx) error {
-		greetedUsers, err := db.GetJsonDefault(tx, key, make(map[int64]struct{}))
+		lastGreetedAt, err := db.GetJsonDefault(tx, keyGreetingsLastGreetedAt, make(map[int64]time.Time))
 		if err != nil {
-			return fmt.Errorf("get greetedUsers: %w", err)
+			return fmt.Errorf("get last greeted at: %w", err)
 		}
 
-		var templates []string
-		if _, ok := greetedUsers[user.ID]; ok {
+		greetedAt, isOldUser := lastGreetedAt[user.ID]
+		if isOldUser && time.Since(greetedAt) < greetingsCooldown {
+			return nil
+		}
+
+		templates := s.cfg.GreetingsNewUsersTemplates
+		if isOldUser {
 			templates = s.cfg.GreetingsOldUsersTemplates
-		} else {
-			templates = s.cfg.GreetingsNewUsersTemplates
 		}
 
 		template, err := iterx.PickRandom(templates)
@@ -58,9 +60,9 @@ func (s *Service) OnGreetJoinedUser(ctx context.Context, c tele.Context) error {
 			return fmt.Errorf("greet user: %w", err)
 		}
 
-		greetedUsers[user.ID] = struct{}{}
-		if err := db.SetJson(tx, key, greetedUsers); err != nil {
-			return fmt.Errorf("set %q: %w", key, err)
+		lastGreetedAt[user.ID] = time.Now()
+		if err := db.SetJson(tx, keyGreetingsLastGreetedAt, lastGreetedAt); err != nil {
+			return fmt.Errorf("set last greeted at: %w", err)
 		}
 
 		return nil
