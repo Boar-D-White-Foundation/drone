@@ -1,10 +1,12 @@
 package config
 
 import (
+	"bytes"
 	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"slices"
 	"strings"
@@ -26,6 +28,11 @@ func Path() string {
 //go:embed default_config.yaml
 var defaultConfigBytes []byte
 
+type Dest struct {
+	ChatID   int64 `yaml:"chat_id"`
+	ThreadID int   `yaml:"thread_id"`
+}
+
 type Config struct {
 	BadgerPath string `yaml:"badger_path"`
 
@@ -37,6 +44,7 @@ type Config struct {
 		Key               string        `yaml:"api_key" json:"-"` // intentionally hidden from logs
 		LongPollerTimeout time.Duration `yaml:"long_poller_timeout"`
 		AdminChatID       int64         `yaml:"admin_chat_id"`
+		LogUpdates        bool          `yaml:"log_updates"`
 	} `yaml:"tg"`
 
 	Rod struct {
@@ -56,11 +64,10 @@ type Config struct {
 	} `yaml:"vc"`
 
 	Boardwhite struct {
-		ChatID                   int64 `yaml:"chat_id"`
-		LeetCodeThreadID         int   `yaml:"leetcode_thread_id"`
-		LeetcodeChickensThreadID int   `yaml:"leetcode_chickens_thread_id"`
-		FloodThreadID            int   `yaml:"flood_thread_id"`
-		InterviewsThreadID       int   `yaml:"interviews_thread_id"`
+		AllowedChatIDs []int64 `yaml:"allowed_chat_ids"`
+		Leetcode       Dest    `yaml:"leetcode"`
+		LeetcodeEasy   Dest    `yaml:"leetcode_easy"`
+		Interviews     Dest    `yaml:"interviews"`
 	} `yaml:"boardwhite"`
 
 	Leetcode struct {
@@ -78,9 +85,9 @@ type Config struct {
 		RatingCron string `yaml:"rating_cron"`
 	} `yaml:"neetcode_daily"`
 
-	DailyStickerIDs         []string `yaml:"daily_sticker_ids"`
-	DailyChickensStickerIDs []string `yaml:"daily_chickens_sticker_ids"`
-	DPStickerID             string   `yaml:"dp_sticker_id"`
+	DailyStickerIDs     []string `yaml:"daily_sticker_ids"`
+	DailyEasyStickerIDs []string `yaml:"daily_easy_sticker_ids"`
+	DPStickerID         string   `yaml:"dp_sticker_id"`
 
 	Mocks []struct {
 		Username   string   `yaml:"username"`
@@ -103,8 +110,19 @@ func (cfg Config) String() string {
 	return string(b)
 }
 
+func unmarshalStrict(data []byte, cfg *Config) error {
+	decoder := yaml.NewDecoder(bytes.NewReader(data))
+	decoder.KnownFields(true)
+	// decoder returns EOF on an empty file
+	if err := decoder.Decode(cfg); err != nil && !errors.Is(err, io.EOF) {
+		return err
+	}
+
+	return nil
+}
+
 func Default() (cfg Config, err error) {
-	err = yaml.Unmarshal(defaultConfigBytes, &cfg)
+	err = unmarshalStrict(defaultConfigBytes, &cfg)
 	if err != nil {
 		return Config{}, fmt.Errorf("unmarshal default config: %w", err)
 	}
@@ -126,7 +144,7 @@ func Load(filename string) (Config, error) {
 	if err != nil {
 		return Config{}, fmt.Errorf("read config file %q: %w", filename, err)
 	}
-	err = yaml.Unmarshal(data, &cfg)
+	err = unmarshalStrict(data, &cfg)
 	if err != nil {
 		return Config{}, fmt.Errorf("unmarshal config: %w", err)
 	}
@@ -139,11 +157,21 @@ func Load(filename string) (Config, error) {
 }
 
 func (cfg Config) validate() error {
+	if len(cfg.Boardwhite.AllowedChatIDs) == 0 {
+		return errors.New("boardwhite.allowed_chat_ids must not be empty")
+	}
+	if cfg.Boardwhite.Leetcode.ChatID == 0 {
+		return errors.New("boardwhite.leetcode.chat_id must be set")
+	}
+	if cfg.Boardwhite.LeetcodeEasy.ChatID == 0 {
+		return errors.New("boardwhite.leetcode_easy.chat_id must be set")
+	}
+
 	if !slices.Equal(cfg.DailyStickerIDs, iterx.Uniq(cfg.DailyStickerIDs)) {
 		return errors.New("all daily_sticker_ids must be unique")
 	}
-	if !slices.Equal(cfg.DailyChickensStickerIDs, iterx.Uniq(cfg.DailyChickensStickerIDs)) {
-		return errors.New("all daily_chickens_sticker_ids must be unique")
+	if !slices.Equal(cfg.DailyEasyStickerIDs, iterx.Uniq(cfg.DailyEasyStickerIDs)) {
+		return errors.New("all daily_easy_sticker_ids must be unique")
 	}
 	for _, mock := range cfg.Mocks {
 		if !slices.Equal(mock.StickerIDs, iterx.Uniq(mock.StickerIDs)) {

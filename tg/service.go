@@ -1,37 +1,36 @@
 package tg
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/boar-d-white-foundation/drone/alert"
 	"github.com/boar-d-white-foundation/drone/config"
 	"github.com/boar-d-white-foundation/drone/iterx"
-	"gopkg.in/telebot.v3"
 	tele "gopkg.in/telebot.v3"
 )
 
 type Client interface {
 	BotID() int64
-	SendMonospace(threadID int, text string) (int, error)
-	SendMarkdownV2(threadID int, text string) (int, error)
-	SendText(threadID int, text string) (int, error)
-	SendSpoilerLink(threadID int, header, link string) (int, error)
-	SendSticker(threadID int, stickerID string) (int, error)
-	ReplyWithSticker(messageID int, stickerID string) (int, error)
-	ReplyWithSpoilerPhoto(messageID int, caption, name, mime string, reader io.ReadSeeker) (int, error)
-	ReplyWithDocument(messageID int, name, mime string, reader io.ReadSeeker) (int, error)
-	ReplyWithText(messageID int, text string) (int, error)
-	EditMessageText(messageID int, text string) error
-	Pin(id int) error
-	Unpin(id int) error
-	SetReaction(messageID int, reaction Reaction, isBig bool) error
-	Delete(id int) error
+	SendMonospace(dest Dest, text string) (int, error)
+	SendMarkdownV2(dest Dest, text string) (int, error)
+	SendText(dest Dest, text string) (int, error)
+	SendSpoilerLink(dest Dest, header, link string) (int, error)
+	SendSticker(dest Dest, stickerID string) (int, error)
+	ReplyWithSticker(dest Dest, messageID int, stickerID string) (int, error)
+	ReplyWithSpoilerPhoto(dest Dest, messageID int, caption, name, mime string, reader io.ReadSeeker) (int, error)
+	ReplyWithDocument(dest Dest, messageID int, name, mime string, reader io.ReadSeeker) (int, error)
+	ReplyWithText(dest Dest, messageID int, text string) (int, error)
+	EditMessageText(dest Dest, messageID int, text string) error
+	Pin(dest Dest, messageID int) error
+	Unpin(dest Dest, messageID int) error
+	SetReaction(dest Dest, messageID int, reaction Reaction, isBig bool) error
+	Delete(dest Dest, messageID int) error
 }
 
 type AdminClient interface {
@@ -47,41 +46,52 @@ type HandlerRegistry interface {
 type Service struct {
 	alerts   *alert.Manager
 	bot      *tele.Bot
-	chatID   tele.ChatID
-	chat     *tele.Chat
 	handlers map[string][]handler
 }
 
 var _ Client = (*Service)(nil)
 var _ HandlerRegistry = (*Service)(nil)
 
-func NewService(alerts *alert.Manager, token string, chatID int64, longPollerTimeout time.Duration) (*Service, error) {
-	poller := tele.LongPoller{
+func NewService(
+	alerts *alert.Manager,
+	token string,
+	longPollerTimeout time.Duration,
+	logUpdates bool,
+) (*Service, error) {
+	logUpdate := func(u *tele.Update) bool {
+		b, err := json.Marshal(u)
+		if err != nil {
+			slog.Error("err marshal tg update", slog.Int("update_id", u.ID), slog.Any("err", err))
+			return true
+		}
+		slog.Info("tg update", slog.String("update", string(b)))
+		return true
+	}
+
+	var poller tele.Poller = &tele.LongPoller{
 		Timeout: longPollerTimeout,
+	}
+	if logUpdates {
+		poller = tele.NewMiddlewarePoller(poller, logUpdate)
 	}
 	bot, err := tele.NewBot(tele.Settings{
 		Token:       token,
-		Poller:      &poller,
+		Poller:      poller,
 		Synchronous: true, // to ease of debug and avoid race conditions on data dependent updates
 	})
 	if err != nil {
 		return nil, err
 	}
 
-	chat := tele.Chat{
-		ID: chatID,
-	}
 	return &Service{
 		alerts:   alerts,
 		bot:      bot,
-		chatID:   telebot.ChatID(chatID),
-		chat:     &chat,
 		handlers: make(map[string][]handler),
 	}, nil
 }
 
-func NewBoardwhiteServiceFromConfig(cfg config.Config, alerts *alert.Manager) (*Service, error) {
-	tgService, err := NewService(alerts, cfg.Tg.Key, cfg.Boardwhite.ChatID, cfg.Tg.LongPollerTimeout)
+func NewServiceFromConfig(cfg config.Config, alerts *alert.Manager) (*Service, error) {
+	tgService, err := NewService(alerts, cfg.Tg.Key, cfg.Tg.LongPollerTimeout, cfg.Tg.LogUpdates)
 	if err != nil {
 		return nil, fmt.Errorf("new tg client: %w", err)
 	}
@@ -91,17 +101,20 @@ func NewBoardwhiteServiceFromConfig(cfg config.Config, alerts *alert.Manager) (*
 
 func NewAdminClientFromConfig(cfg config.Config) (AdminClient, error) {
 	// client doesn't need alerts
-	tgService, err := NewService(nil, cfg.Tg.Key, cfg.Tg.AdminChatID, cfg.Tg.LongPollerTimeout)
+	tgService, err := NewService(nil, cfg.Tg.Key, cfg.Tg.LongPollerTimeout, false)
 	if err != nil {
 		return nil, fmt.Errorf("new tg client: %w", err)
 	}
 
-	return tgService, nil
+	return adminClient{
+		Service: tgService,
+		dest:    Dest{ChatID: cfg.Tg.AdminChatID},
+	}, nil
 }
 
-func SetReactionFor(c Client, messageID int) func(Reaction) error {
+func SetReactionFor(c Client, dest Dest, messageID int) func(Reaction) error {
 	return func(reaction Reaction) error {
-		if err := c.SetReaction(messageID, reaction, false); err != nil {
+		if err := c.SetReaction(dest, messageID, reaction, false); err != nil {
 			return fmt.Errorf("set reaction %v: %w", reaction, err)
 		}
 
@@ -176,9 +189,9 @@ func (s *Service) BotID() int64 {
 	return s.bot.Me.ID
 }
 
-func (s *Service) SendMonospace(threadID int, text string) (int, error) {
-	message, err := s.bot.Send(s.chatID, text, &tele.SendOptions{
-		ThreadID: threadID,
+func (s *Service) SendMonospace(dest Dest, text string) (int, error) {
+	message, err := s.bot.Send(dest.recipient(), text, &tele.SendOptions{
+		ThreadID: dest.ThreadID,
 		Entities: []tele.MessageEntity{
 			{
 				Type:   tele.EntityCode,
@@ -218,9 +231,9 @@ func (s *Service) SendMonospace(threadID int, text string) (int, error) {
 // >The last line of the block quotation**
 // >The second block quotation started right after the previous\r
 // >The third block quotation started right after the previous
-func (s *Service) SendMarkdownV2(threadID int, text string) (int, error) {
-	message, err := s.bot.Send(s.chatID, text, &tele.SendOptions{
-		ThreadID:  threadID,
+func (s *Service) SendMarkdownV2(dest Dest, text string) (int, error) {
+	message, err := s.bot.Send(dest.recipient(), text, &tele.SendOptions{
+		ThreadID:  dest.ThreadID,
 		ParseMode: tele.ModeMarkdownV2,
 	})
 	if err != nil {
@@ -230,9 +243,9 @@ func (s *Service) SendMarkdownV2(threadID int, text string) (int, error) {
 	return message.ID, nil
 }
 
-func (s *Service) SendText(threadID int, text string) (int, error) {
-	message, err := s.bot.Send(s.chatID, text, &tele.SendOptions{
-		ThreadID: threadID,
+func (s *Service) SendText(dest Dest, text string) (int, error) {
+	message, err := s.bot.Send(dest.recipient(), text, &tele.SendOptions{
+		ThreadID: dest.ThreadID,
 	})
 	if err != nil {
 		return 0, fmt.Errorf("send text %q: %w", text, err)
@@ -241,10 +254,10 @@ func (s *Service) SendText(threadID int, text string) (int, error) {
 	return message.ID, nil
 }
 
-func (s *Service) SendSpoilerLink(threadID int, header, link string) (int, error) {
+func (s *Service) SendSpoilerLink(dest Dest, header, link string) (int, error) {
 	payload := fmt.Sprintf("%s\n%s", header, link)
-	message, err := s.bot.Send(s.chatID, payload, &tele.SendOptions{
-		ThreadID:              threadID,
+	message, err := s.bot.Send(dest.recipient(), payload, &tele.SendOptions{
+		ThreadID:              dest.ThreadID,
 		DisableWebPagePreview: true,
 		Entities: []tele.MessageEntity{
 			{
@@ -261,14 +274,14 @@ func (s *Service) SendSpoilerLink(threadID int, header, link string) (int, error
 	return message.ID, nil
 }
 
-func (s *Service) SendSticker(threadID int, stickerID string) (int, error) {
+func (s *Service) SendSticker(dest Dest, stickerID string) (int, error) {
 	sticker := tele.Sticker{
 		File: tele.File{
 			FileID: stickerID,
 		},
 	}
-	message, err := s.bot.Send(s.chatID, &sticker, &tele.SendOptions{
-		ThreadID: threadID,
+	message, err := s.bot.Send(dest.recipient(), &sticker, &tele.SendOptions{
+		ThreadID: dest.ThreadID,
 	})
 	if err != nil {
 		return 0, fmt.Errorf("send sticker %q: %w", stickerID, err)
@@ -277,13 +290,13 @@ func (s *Service) SendSticker(threadID int, stickerID string) (int, error) {
 	return message.ID, nil
 }
 
-func (s *Service) ReplyWithSticker(messageID int, stickerID string) (int, error) {
+func (s *Service) ReplyWithSticker(dest Dest, messageID int, stickerID string) (int, error) {
 	sticker := tele.Sticker{
 		File: tele.File{
 			FileID: stickerID,
 		},
 	}
-	message, err := s.bot.Send(s.chatID, &sticker, &tele.SendOptions{
+	message, err := s.bot.Send(dest.recipient(), &sticker, &tele.SendOptions{
 		ReplyTo: &tele.Message{
 			ID: messageID,
 		},
@@ -295,7 +308,12 @@ func (s *Service) ReplyWithSticker(messageID int, stickerID string) (int, error)
 	return message.ID, nil
 }
 
-func (s *Service) ReplyWithSpoilerPhoto(messageID int, caption, name, mime string, reader io.ReadSeeker) (int, error) {
+func (s *Service) ReplyWithSpoilerPhoto(
+	dest Dest,
+	messageID int,
+	caption, name, mime string,
+	reader io.ReadSeeker,
+) (int, error) {
 	var message *tele.Message
 	var err error
 
@@ -309,7 +327,7 @@ func (s *Service) ReplyWithSpoilerPhoto(messageID int, caption, name, mime strin
 		},
 		HasSpoiler: true,
 	}
-	message, err = s.bot.Send(s.chatID, &photo, &opts)
+	message, err = s.bot.Send(dest.recipient(), &photo, &opts)
 	if err != nil && strings.Contains(err.Error(), "PHOTO_INVALID_DIMENSIONS") {
 		if _, err := reader.Seek(0, io.SeekStart); err != nil {
 			return 0, fmt.Errorf("err seek at start: %w", err)
@@ -319,7 +337,7 @@ func (s *Service) ReplyWithSpoilerPhoto(messageID int, caption, name, mime strin
 			FileName: name,
 			MIME:     mime,
 		}
-		message, err = s.bot.Send(s.chatID, &doc, &opts)
+		message, err = s.bot.Send(dest.recipient(), &doc, &opts)
 	}
 	if err != nil {
 		return 0, fmt.Errorf("reply with spoiler photo: %w", err)
@@ -328,7 +346,7 @@ func (s *Service) ReplyWithSpoilerPhoto(messageID int, caption, name, mime strin
 	return message.ID, nil
 }
 
-func (s *Service) ReplyWithDocument(messageID int, name, mime string, reader io.ReadSeeker) (int, error) {
+func (s *Service) ReplyWithDocument(dest Dest, messageID int, name, mime string, reader io.ReadSeeker) (int, error) {
 	opts := tele.SendOptions{
 		ReplyTo: &tele.Message{
 			ID: messageID,
@@ -339,7 +357,7 @@ func (s *Service) ReplyWithDocument(messageID int, name, mime string, reader io.
 		FileName: name,
 		MIME:     mime,
 	}
-	message, err := s.bot.Send(s.chatID, &doc, &opts)
+	message, err := s.bot.Send(dest.recipient(), &doc, &opts)
 	if err != nil {
 		return 0, fmt.Errorf("reply with document: %w", err)
 	}
@@ -347,13 +365,13 @@ func (s *Service) ReplyWithDocument(messageID int, name, mime string, reader io.
 	return message.ID, nil
 }
 
-func (s *Service) ReplyWithText(messageID int, text string) (int, error) {
+func (s *Service) ReplyWithText(dest Dest, messageID int, text string) (int, error) {
 	opts := tele.SendOptions{
 		ReplyTo: &tele.Message{
 			ID: messageID,
 		},
 	}
-	message, err := s.bot.Send(s.chatID, text, &opts)
+	message, err := s.bot.Send(dest.recipient(), text, &opts)
 	if err != nil {
 		return 0, fmt.Errorf("reply with text: %w", err)
 	}
@@ -361,33 +379,25 @@ func (s *Service) ReplyWithText(messageID int, text string) (int, error) {
 	return message.ID, nil
 }
 
-func (s *Service) EditMessageText(messageID int, newText string) error {
-	msg := tele.StoredMessage{
-		MessageID: strconv.Itoa(messageID),
-		ChatID:    s.chat.ID,
-	}
-	if _, err := s.bot.Edit(msg, newText); err != nil {
+func (s *Service) EditMessageText(dest Dest, messageID int, newText string) error {
+	if _, err := s.bot.Edit(dest.stored(messageID), newText); err != nil {
 		return fmt.Errorf("edit message text: %w", err)
 	}
 
 	return nil
 }
 
-func (s *Service) Pin(id int) error {
-	msg := tele.StoredMessage{
-		MessageID: strconv.Itoa(id),
-		ChatID:    s.chat.ID,
-	}
-	if err := s.bot.Pin(msg, tele.Silent); err != nil {
-		return fmt.Errorf("pin msg %v: %w", id, err)
+func (s *Service) Pin(dest Dest, messageID int) error {
+	if err := s.bot.Pin(dest.stored(messageID), tele.Silent); err != nil {
+		return fmt.Errorf("pin msg %v: %w", messageID, err)
 	}
 
 	return nil
 }
 
-func (s *Service) Unpin(id int) error {
-	if err := s.bot.Unpin(s.chat, id); err != nil {
-		return fmt.Errorf("unpin msg %v: %w", id, err)
+func (s *Service) Unpin(dest Dest, messageID int) error {
+	if err := s.bot.Unpin(&tele.Chat{ID: dest.ChatID}, messageID); err != nil {
+		return fmt.Errorf("unpin msg %v: %w", messageID, err)
 	}
 
 	return nil
@@ -400,9 +410,9 @@ type setMessageReactionReq struct {
 	IsBig     bool        `json:"is_big,omitempty"`
 }
 
-func (s *Service) SetReaction(messageID int, reaction Reaction, isBig bool) error {
+func (s *Service) SetReaction(dest Dest, messageID int, reaction Reaction, isBig bool) error {
 	req := setMessageReactionReq{
-		ChatID:    s.chatID,
+		ChatID:    dest.recipient(),
 		MessageID: messageID,
 		// currently, as non-premium users, bots can set up to one reaction per message
 		Reactions: []Reaction{reaction},
@@ -416,24 +426,26 @@ func (s *Service) SetReaction(messageID int, reaction Reaction, isBig bool) erro
 	return nil
 }
 
-func (s *Service) Delete(id int) error {
-	msg := tele.StoredMessage{
-		MessageID: strconv.Itoa(id),
-		ChatID:    s.chat.ID,
-	}
-	err := s.bot.Delete(msg)
+func (s *Service) Delete(dest Dest, messageID int) error {
+	err := s.bot.Delete(dest.stored(messageID))
 	if err != nil {
-		return fmt.Errorf("delete msg %v: %w", id, err)
+		return fmt.Errorf("delete msg %v: %w", messageID, err)
 	}
 
 	return nil
 }
 
-func (s *Service) SendAlert(msg string) error {
+type adminClient struct {
+	*Service
+
+	dest Dest
+}
+
+func (c adminClient) SendAlert(msg string) error {
 	chunkLen := 4096
 	for i := 0; i < len(msg); i += chunkLen {
 		chunk := msg[i:min(i+chunkLen, len(msg))]
-		if _, err := s.SendMonospace(0, chunk); err != nil {
+		if _, err := c.SendMonospace(c.dest, chunk); err != nil {
 			return fmt.Errorf("send alert chunk %q: %w", chunk, err)
 		}
 	}

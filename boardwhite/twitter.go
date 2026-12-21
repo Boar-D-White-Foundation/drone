@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/boar-d-white-foundation/drone/tg"
 	tele "gopkg.in/telebot.v3"
 )
 
@@ -13,7 +14,7 @@ var twitterLinkRe = regexp.MustCompile(`(https?://)?(www\.)?\b(x\.com|twitter\.c
 
 func (s *Service) OnPostTwitterEmbed(ctx context.Context, c tele.Context) error {
 	msg, chat := c.Message(), c.Chat()
-	if msg == nil || chat == nil || chat.ID != s.cfg.ChatID {
+	if msg == nil || !s.isAllowedChat(chat) {
 		return nil
 	}
 
@@ -26,7 +27,7 @@ func (s *Service) OnPostTwitterEmbed(ctx context.Context, c tele.Context) error 
 	embedTwitterLink := strings.Replace(firstTwitterLink, "x.com/", "i.fixupx.com/", 1)
 	embedTwitterLink = strings.Replace(embedTwitterLink, "twitter.com/", "i.fixupx.com/", 1)
 
-	_, err := s.telegram.ReplyWithText(msg.ID, embedTwitterLink)
+	_, err := s.telegram.ReplyWithText(tg.DestOf(msg), msg.ID, embedTwitterLink)
 	if err != nil {
 		return fmt.Errorf("reply with twitter embed: %w", err)
 	}

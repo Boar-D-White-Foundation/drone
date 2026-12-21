@@ -8,6 +8,7 @@ import (
 	"github.com/boar-d-white-foundation/drone/db"
 	"github.com/boar-d-white-foundation/drone/dbq"
 	"github.com/boar-d-white-foundation/drone/leetcode"
+	"github.com/boar-d-white-foundation/drone/tg"
 )
 
 func (s *Service) RegisterTasks(registry *dbq.Registry) error {
@@ -21,8 +22,8 @@ func (s *Service) RegisterTasks(registry *dbq.Registry) error {
 }
 
 type postCodeSnippetArgs struct {
+	Dest       tg.Dest             `json:"dest"`
 	MessageID  int                 `json:"message_id"`
-	ThreadID   int                 `json:"thread_id"`
 	Submission leetcode.Submission `json:"submission"`
 }
 
@@ -35,7 +36,7 @@ func (s *Service) postCodeSnippet(ctx context.Context, tx db.Tx, args postCodeSn
 	}
 
 	caption := ""
-	if args.ThreadID != s.cfg.LeetcodeChickensThreadID {
+	if args.Dest.ChatID != s.cfg.LeetcodeEasy.ChatID {
 		caption = fmt.Sprintf(
 			"Runtime beats %.0f%%\nMemory beats %.0f%%",
 			sub.RuntimePercentile, sub.MemoryPercentile,
@@ -43,6 +44,7 @@ func (s *Service) postCodeSnippet(ctx context.Context, tx db.Tx, args postCodeSn
 	}
 	imgName := fmt.Sprintf("submission_%s.png", sub.ID)
 	_, err = s.telegram.ReplyWithSpoilerPhoto(
+		args.Dest,
 		args.MessageID,
 		caption,
 		imgName,

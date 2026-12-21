@@ -14,11 +14,13 @@ var rawNCStats []byte
 func TestBuildRating(t *testing.T) {
 	t.Parallel()
 
-	var stats stats
+	var stats struct {
+		Solutions solutions `json:"solutions"`
+	}
 	err := json.Unmarshal(rawNCStats, &stats)
 	require.NoError(t, err)
 
-	rating := buildRating(stats, 6, 8, ratingOpts{})
+	rating := buildRating(stats.Solutions, 6, 8, ratingOpts{})
 	require.Len(t, rating.rows, 10)
 	require.Equal(t, "@cauchy2384", rating.rows[0].Mention)
 	require.Equal(t, 3, rating.rows[0].Solved)

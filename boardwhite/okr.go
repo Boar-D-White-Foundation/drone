@@ -14,6 +14,9 @@ import (
 	tele "gopkg.in/telebot.v3"
 )
 
+// disabled until yearly rotations are implemented, tags and goals are hardcoded for 2025
+const okrEnabled = false
+
 type okrTag string
 
 func (t okrTag) String() string {
@@ -134,8 +137,12 @@ var okrMessageTemplate = template.Must(template.New("okr").Parse(`ОКРы 2025:
 {{.Unfortunately.Current}}/{{.Unfortunately.Goal}} ({{.Unfortunately.Tag}}) {{.Unfortunately.Status}}`))
 
 func (s *Service) OnUpdateOkr(ctx context.Context, c tele.Context) error {
+	if !okrEnabled {
+		return nil
+	}
+
 	msg, chat, update := c.Message(), c.Chat(), c.Update()
-	if msg == nil || chat == nil || chat.ID != s.cfg.ChatID || msg.IsForwarded() {
+	if msg == nil || !s.isAllowedChat(chat) || msg.IsForwarded() {
 		return nil
 	}
 	if strings.HasPrefix(msg.Text, okrRemoveCommand) {
@@ -147,7 +154,7 @@ func (s *Service) OnUpdateOkr(ctx context.Context, c tele.Context) error {
 		return nil
 	}
 
-	set := tg.SetReactionFor(s.telegram, msg.ID)
+	set := tg.SetReactionFor(s.telegram, tg.DestOf(msg), msg.ID)
 	return s.database.Do(ctx, func(tx db.Tx) error {
 		okrs, err := db.GetJsonDefault(tx, keyOkrValues, okrs{})
 		if err != nil {
@@ -172,15 +179,19 @@ func (s *Service) OnUpdateOkr(ctx context.Context, c tele.Context) error {
 }
 
 func (s *Service) OnRemoveOkr(ctx context.Context, c tele.Context) error {
+	if !okrEnabled {
+		return nil
+	}
+
 	msg, chat := c.Message(), c.Chat()
-	if msg == nil || chat == nil || chat.ID != s.cfg.ChatID {
+	if msg == nil || !s.isAllowedChat(chat) {
 		return nil
 	}
 	if !strings.HasPrefix(msg.Text, okrRemoveCommand) {
 		return nil
 	}
 
-	set := tg.SetReactionFor(s.telegram, msg.ID)
+	set := tg.SetReactionFor(s.telegram, tg.DestOf(msg), msg.ID)
 	if msg.ReplyTo == nil {
 		return set(tg.ReactionClown)
 	}
@@ -195,7 +206,8 @@ func (s *Service) OnRemoveOkr(ctx context.Context, c tele.Context) error {
 		okrs.init()
 
 		idx := slices.IndexFunc(okrs.Updates, func(update okrUpdate) bool {
-			return update.Update.Message.ID == msg.ReplyTo.ID
+			updMsg := update.Update.Message
+			return updMsg.Chat.ID == chat.ID && updMsg.ID == msg.ReplyTo.ID
 		})
 		if idx == -1 {
 			return set(tg.ReactionClown)
@@ -259,8 +271,13 @@ func extractOkrTagsCounts(msgText string) map[okrTag]int {
 	return tags
 }
 
+type okrPinnedMessage struct {
+	ChatID    int64 `json:"chat_id"`
+	MessageID int   `json:"message_id"`
+}
+
 func (s *Service) upsertPinnedOkrMsg(tx db.Tx, progressMessage string) error {
-	pinnedMsgID, err := db.GetJson[int](tx, keyOkrPinnedMessage)
+	pinned, err := db.GetJson[okrPinnedMessage](tx, keyOkrPinnedMessage)
 	if errors.Is(err, db.ErrKeyNotFound) {
 		if err := s.postNewOkrMessage(tx, progressMessage); err != nil {
 			return fmt.Errorf("post initial okr message: %w", err)
@@ -271,7 +288,8 @@ func (s *Service) upsertPinnedOkrMsg(tx db.Tx, progressMessage string) error {
 		return fmt.Errorf("get pinned message id: %w", err)
 	}
 
-	if err := s.telegram.EditMessageText(pinnedMsgID, progressMessage); err != nil {
+	dest := tg.Dest{ChatID: pinned.ChatID}
+	if err := s.telegram.EditMessageText(dest, pinned.MessageID, progressMessage); err != nil {
 		return fmt.Errorf("edit pinned okr message: %w", err)
 	}
 
@@ -279,16 +297,21 @@ func (s *Service) upsertPinnedOkrMsg(tx db.Tx, progressMessage string) error {
 }
 
 func (s *Service) postNewOkrMessage(tx db.Tx, progressMessage string) error {
-	messageID, err := s.telegram.SendText(s.cfg.InterviewsThreadID, progressMessage)
+	dest := s.cfg.Interviews
+	messageID, err := s.telegram.SendText(dest, progressMessage)
 	if err != nil {
 		return fmt.Errorf("send okr message: %w", err)
 	}
 
-	if err := s.telegram.Pin(messageID); err != nil {
+	if err := s.telegram.Pin(dest, messageID); err != nil {
 		return fmt.Errorf("pin okr message: %w", err)
 	}
 
-	if err := db.SetJson(tx, keyOkrPinnedMessage, messageID); err != nil {
+	pinned := okrPinnedMessage{
+		ChatID:    dest.ChatID,
+		MessageID: messageID,
+	}
+	if err := db.SetJson(tx, keyOkrPinnedMessage, pinned); err != nil {
 		return fmt.Errorf("save new pinned okr message id: %w", err)
 	}
 

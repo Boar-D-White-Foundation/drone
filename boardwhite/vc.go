@@ -12,7 +12,7 @@ import (
 
 func (s *Service) OnGenerateVCPdf(ctx context.Context, c tele.Context) error {
 	msg, chat := c.Message(), c.Chat()
-	if msg == nil || chat == nil || chat.ID != s.cfg.ChatID {
+	if msg == nil || !s.isAllowedChat(chat) {
 		return nil
 	}
 
@@ -21,7 +21,8 @@ func (s *Service) OnGenerateVCPdf(ctx context.Context, c tele.Context) error {
 		return nil
 	}
 
-	set := tg.SetReactionFor(s.telegram, msg.ID)
+	dest := tg.DestOf(msg)
+	set := tg.SetReactionFor(s.telegram, dest, msg.ID)
 	link := s.getVcLink(msg)
 	if link == "" {
 		return set(tg.ReactionClown)
@@ -44,7 +45,7 @@ func (s *Service) OnGenerateVCPdf(ctx context.Context, c tele.Context) error {
 		return fmt.Errorf("generate vc pdf: %w", err)
 	}
 
-	_, err = s.telegram.ReplyWithDocument(msg.ID, "dump.pdf", "application/pdf", bytes.NewReader(buf))
+	_, err = s.telegram.ReplyWithDocument(dest, msg.ID, "dump.pdf", "application/pdf", bytes.NewReader(buf))
 	if err != nil {
 		return fmt.Errorf("reply with vc dump: %w", err)
 	}

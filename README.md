@@ -48,3 +48,11 @@ cp ./config/default_config.yaml ./config.yaml
 # set tg.api_key in config.yaml 
 docker compose up --build -d
 ```
+
+## Publish daily manually
+```shell
+# badger can be opened by a single process only, so the bot must be stopped
+docker compose stop drone
+sudo go run ./cmd/publish-daily -d lc # lc | lc-easy | nc
+docker compose start drone
+```
