@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"github.com/boar-d-white-foundation/drone/tg"
-	tele "gopkg.in/telebot.v3"
+	tele "gopkg.in/telebot.v4"
 )
 
 var twitterLinkRe = regexp.MustCompile(`(https?://)?(www\.)?\b(x\.com|twitter\.com)/[-a-zA-Z0-9@:%_+~#?&/=]+`)
