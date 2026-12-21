@@ -31,6 +31,8 @@ const (
 
 	keyChatCommunities = "boardwhite:chat_communities"
 
+	keyGreetingsLastGreetedAt = "boardwhite:greetings:last_greeted_at"
+
 	keyOboronaLastGeneratedAt = "boardwhite:oborona:last_generated_at"
 
 	keyOkrValues        = "boardwhite:okr:values"
