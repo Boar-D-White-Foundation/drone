@@ -17,6 +17,7 @@ import (
 
 type Client interface {
 	BotID() int64
+	ChatCommunityID(dest Dest) (int64, error)
 	SendMonospace(dest Dest, text string) (int, error)
 	SendMarkdownV2(dest Dest, text string) (int, error)
 	SendText(dest Dest, text string) (int, error)
@@ -187,6 +188,18 @@ func EscapeMD(text string) string {
 
 func (s *Service) BotID() int64 {
 	return s.bot.Me.ID
+}
+
+func (s *Service) ChatCommunityID(dest Dest) (int64, error) {
+	chat, err := s.bot.ChatByID(dest.ChatID)
+	if err != nil {
+		return 0, fmt.Errorf("get chat %v: %w", dest.ChatID, err)
+	}
+	if chat.Community == nil {
+		return 0, nil
+	}
+
+	return chat.Community.ID, nil
 }
 
 func (s *Service) SendMonospace(dest Dest, text string) (int, error) {

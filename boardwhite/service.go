@@ -1,10 +1,10 @@
 package boardwhite
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 
@@ -29,6 +29,8 @@ const (
 	keyNCDays      = "boardwhite:neetcode:days"
 	keyNCSolutions = "boardwhite:neetcode:solutions"
 
+	keyChatCommunities = "boardwhite:chat_communities"
+
 	keyOboronaLastGeneratedAt = "boardwhite:oborona:last_generated_at"
 
 	keyOkrValues        = "boardwhite:okr:values"
@@ -45,7 +47,7 @@ type MockConfig struct {
 }
 
 type Config struct {
-	AllowedChatIDs             []int64
+	CommunityID                int64
 	Leetcode                   tg.Dest
 	LeetcodeEasy               tg.Dest
 	Interviews                 tg.Dest
@@ -127,7 +129,7 @@ func NewServiceFromConfig(
 		strings.Replace(cfg.VC.Domain, ".", `\.`, -1),
 	))
 	serviceCfg := Config{
-		AllowedChatIDs:             cfg.Boardwhite.AllowedChatIDs,
+		CommunityID:                cfg.Boardwhite.CommunityID,
 		Leetcode:                   tg.Dest(cfg.Boardwhite.Leetcode),
 		LeetcodeEasy:               tg.Dest(cfg.Boardwhite.LeetcodeEasy),
 		Interviews:                 tg.Dest(cfg.Boardwhite.Interviews),
@@ -144,8 +146,50 @@ func NewServiceFromConfig(
 	return NewService(serviceCfg, telegram, database, alerts, mediaGenerator, lcClient, vcLinkRe)
 }
 
-func (s *Service) isAllowedChat(chat *tele.Chat) bool {
-	return chat != nil && slices.Contains(s.cfg.AllowedChatIDs, chat.ID)
+const recheckPeriodChatCommunity = 30 * 24 * time.Hour
+
+type chatCommunity struct {
+	CommunityID int64     `json:"community_id"`
+	CheckedAt   time.Time `json:"checked_at"`
+}
+
+func (s *Service) isAllowedChat(ctx context.Context, chat *tele.Chat) (bool, error) {
+	if chat == nil || chat.Type == tele.ChatPrivate {
+		return false, nil
+	}
+
+	allowed := false
+	err := s.database.Do(ctx, func(tx db.Tx) error {
+		communities, err := db.GetJsonDefault(tx, keyChatCommunities, make(map[int64]chatCommunity))
+		if err != nil {
+			return fmt.Errorf("get chat communities: %w", err)
+		}
+
+		cached, ok := communities[chat.ID]
+		if !ok || time.Since(cached.CheckedAt) >= recheckPeriodChatCommunity {
+			communityID, err := s.telegram.ChatCommunityID(tg.Dest{ChatID: chat.ID})
+			if err != nil {
+				return fmt.Errorf("get chat community: %w", err)
+			}
+
+			cached = chatCommunity{
+				CommunityID: communityID,
+				CheckedAt:   time.Now(),
+			}
+			communities[chat.ID] = cached
+			if err := db.SetJson(tx, keyChatCommunities, communities); err != nil {
+				return fmt.Errorf("set chat communities: %w", err)
+			}
+		}
+
+		allowed = cached.CommunityID == s.cfg.CommunityID
+		return nil
+	})
+	if err != nil {
+		return false, err
+	}
+
+	return allowed, nil
 }
 
 type dailyDay struct {
