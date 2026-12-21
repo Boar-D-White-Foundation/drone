@@ -16,7 +16,7 @@ import (
 	"github.com/boar-d-white-foundation/drone/retry"
 	"github.com/boar-d-white-foundation/drone/tg"
 	"golang.org/x/exp/slog"
-	tele "gopkg.in/telebot.v3"
+	tele "gopkg.in/telebot.v4"
 )
 
 var estimatedComplexityRe = regexp.MustCompile(`[OoоО]\s?\((.+)\)[^OoоО]*[OoоО]\s?\((.+)\)`)
@@ -71,7 +71,7 @@ func (s *Service) makeStatsHandler(
 		if msg == nil || sender == nil || msg.Chat == nil {
 			return nil
 		}
-		if msg.ReplyTo == nil || msg.ReplyTo.Sender.ID != c.Bot().Me.ID {
+		if msg.ReplyTo == nil || msg.ReplyTo.Sender.ID != s.telegram.BotID() {
 			return nil
 		}
 

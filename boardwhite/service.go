@@ -15,7 +15,7 @@ import (
 	"github.com/boar-d-white-foundation/drone/leetcode"
 	"github.com/boar-d-white-foundation/drone/media"
 	"github.com/boar-d-white-foundation/drone/tg"
-	tele "gopkg.in/telebot.v3"
+	tele "gopkg.in/telebot.v4"
 )
 
 const (

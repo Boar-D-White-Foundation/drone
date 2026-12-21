@@ -11,7 +11,7 @@ import (
 	"github.com/boar-d-white-foundation/drone/db"
 	"github.com/boar-d-white-foundation/drone/iterx"
 	"github.com/boar-d-white-foundation/drone/tg"
-	tele "gopkg.in/telebot.v3"
+	tele "gopkg.in/telebot.v4"
 )
 
 func mockKey(username string) string {

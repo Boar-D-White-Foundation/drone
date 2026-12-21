@@ -20,7 +20,7 @@ import (
 	"github.com/boar-d-white-foundation/drone/media"
 	"github.com/boar-d-white-foundation/drone/tg"
 	"github.com/stretchr/testify/require"
-	tele "gopkg.in/telebot.v3"
+	tele "gopkg.in/telebot.v4"
 )
 
 func TestDrone(t *testing.T) {

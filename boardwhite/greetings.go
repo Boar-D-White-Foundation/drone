@@ -7,7 +7,7 @@ import (
 	"github.com/boar-d-white-foundation/drone/db"
 	"github.com/boar-d-white-foundation/drone/iterx"
 	"github.com/boar-d-white-foundation/drone/tg"
-	tele "gopkg.in/telebot.v3"
+	tele "gopkg.in/telebot.v4"
 )
 
 func greetedUsersKey(chatID int64) string {
@@ -16,7 +16,16 @@ func greetedUsersKey(chatID int64) string {
 
 func (s *Service) OnGreetJoinedUser(ctx context.Context, c tele.Context) error {
 	msg, chat := c.Message(), c.Chat()
-	if msg == nil || msg.UserJoined == nil || msg.UserJoined.IsBot || !s.isAllowedChat(chat) {
+	if msg == nil || !s.isAllowedChat(chat) {
+		return nil
+	}
+
+	// joins from a community come without new_chat_members, the joined user is the message author
+	user := msg.UserJoined
+	if msg.CommunityChatJoined != nil {
+		user = msg.Sender
+	}
+	if user == nil || user.IsBot {
 		return nil
 	}
 
@@ -28,7 +37,7 @@ func (s *Service) OnGreetJoinedUser(ctx context.Context, c tele.Context) error {
 		}
 
 		var templates []string
-		if _, ok := greetedUsers[msg.UserJoined.ID]; ok {
+		if _, ok := greetedUsers[user.ID]; ok {
 			templates = s.cfg.GreetingsOldUsersTemplates
 		} else {
 			templates = s.cfg.GreetingsNewUsersTemplates
@@ -39,14 +48,14 @@ func (s *Service) OnGreetJoinedUser(ctx context.Context, c tele.Context) error {
 			return fmt.Errorf("pick template :%w", err)
 		}
 
-		username := tg.BuildMentionMarkdownV2(*msg.UserJoined)
+		username := tg.BuildMentionMarkdownV2(*user)
 		greetMessage := fmt.Sprintf(template, username)
 		_, err = s.telegram.SendMarkdownV2(tg.DestOf(msg), greetMessage)
 		if err != nil {
 			return fmt.Errorf("greet user: %w", err)
 		}
 
-		greetedUsers[msg.UserJoined.ID] = struct{}{}
+		greetedUsers[user.ID] = struct{}{}
 		if err := db.SetJson(tx, key, greetedUsers); err != nil {
 			return fmt.Errorf("set %q: %w", key, err)
 		}

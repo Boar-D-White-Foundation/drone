@@ -11,7 +11,7 @@ import (
 
 	"github.com/boar-d-white-foundation/drone/db"
 	"github.com/boar-d-white-foundation/drone/tg"
-	tele "gopkg.in/telebot.v3"
+	tele "gopkg.in/telebot.v4"
 )
 
 // disabled until yearly rotations are implemented, tags and goals are hardcoded for 2025

@@ -5,7 +5,7 @@ import (
 	"fmt"
 
 	"github.com/boar-d-white-foundation/drone/tg"
-	tele "gopkg.in/telebot.v3"
+	tele "gopkg.in/telebot.v4"
 )
 
 func (s *Service) RegisterHandlers(ctx context.Context, registry tg.HandlerRegistry) {
@@ -17,6 +17,11 @@ func (s *Service) RegisterHandlers(ctx context.Context, registry tg.HandlerRegis
 	)
 	ncStatsHandler := s.makeStatsHandler(keyNCDays, keyNCSolutions, ratingOpts{})
 
+	registry.RegisterHandler(tele.OnUserJoined, "OnGreetJoinedUser", withContext(ctx, s.OnGreetJoinedUser))
+	registry.RegisterHandler(
+		tele.OnCommunityChatJoined, "OnGreetCommunityJoinedUser", withContext(ctx, s.OnGreetJoinedUser),
+	)
+
 	registry.RegisterHandler(tele.OnText, "OnLeetCodeUpdateText", withContext(ctx, lcStatsHandler))
 	registry.RegisterHandler(tele.OnPhoto, "OnLeetCodeUpdatePhoto", withContext(ctx, lcStatsHandler))
 	registry.RegisterHandler(tele.OnText, "OnLeetCodeEasyUpdateText", withContext(ctx, lcEasyStatsHandler))
@@ -25,7 +30,6 @@ func (s *Service) RegisterHandlers(ctx context.Context, registry tg.HandlerRegis
 	registry.RegisterHandler(tele.OnPhoto, "OnNeetCodeUpdatePhoto", withContext(ctx, ncStatsHandler))
 	registry.RegisterHandler(tele.OnText, "OnMock", withContext(ctx, s.OnMock))
 	registry.RegisterHandler(tele.OnPinned, "OnBotPinned", withContext(ctx, s.OnBotPinned))
-	registry.RegisterHandler(tele.OnUserJoined, "OnGreetJoinedUser", withContext(ctx, s.OnGreetJoinedUser))
 	registry.RegisterHandler(tele.OnText, "OnGenerateVCPdf", withContext(ctx, s.OnGenerateVCPdf))
 	registry.RegisterHandler(tele.OnText, "OnPostTwitterEmbed", withContext(ctx, s.OnPostTwitterEmbed))
 	registry.RegisterHandler(tele.OnText, "OnOborona", withContext(ctx, s.OnOborona))
