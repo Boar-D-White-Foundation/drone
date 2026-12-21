@@ -1,6 +1,7 @@
 package tg
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
@@ -55,13 +56,32 @@ type Service struct {
 var _ Client = (*Service)(nil)
 var _ HandlerRegistry = (*Service)(nil)
 
-func NewService(alerts *alert.Manager, token string, chatID int64, longPollerTimeout time.Duration) (*Service, error) {
-	poller := tele.LongPoller{
+func NewService(
+	alerts *alert.Manager,
+	token string,
+	chatID int64,
+	longPollerTimeout time.Duration,
+	logUpdates bool,
+) (*Service, error) {
+	logUpdate := func(u *tele.Update) bool {
+		b, err := json.Marshal(u)
+		if err != nil {
+			slog.Error("err marshal tg update", slog.Int("update_id", u.ID), slog.Any("err", err))
+			return true
+		}
+		slog.Info("tg update", slog.String("update", string(b)))
+		return true
+	}
+
+	var poller tele.Poller = &tele.LongPoller{
 		Timeout: longPollerTimeout,
+	}
+	if logUpdates {
+		poller = tele.NewMiddlewarePoller(poller, logUpdate)
 	}
 	bot, err := tele.NewBot(tele.Settings{
 		Token:       token,
-		Poller:      &poller,
+		Poller:      poller,
 		Synchronous: true, // to ease of debug and avoid race conditions on data dependent updates
 	})
 	if err != nil {
@@ -81,7 +101,13 @@ func NewService(alerts *alert.Manager, token string, chatID int64, longPollerTim
 }
 
 func NewBoardwhiteServiceFromConfig(cfg config.Config, alerts *alert.Manager) (*Service, error) {
-	tgService, err := NewService(alerts, cfg.Tg.Key, cfg.Boardwhite.ChatID, cfg.Tg.LongPollerTimeout)
+	tgService, err := NewService(
+		alerts,
+		cfg.Tg.Key,
+		cfg.Boardwhite.ChatID,
+		cfg.Tg.LongPollerTimeout,
+		cfg.Tg.LogUpdates,
+	)
 	if err != nil {
 		return nil, fmt.Errorf("new tg client: %w", err)
 	}
@@ -91,7 +117,7 @@ func NewBoardwhiteServiceFromConfig(cfg config.Config, alerts *alert.Manager) (*
 
 func NewAdminClientFromConfig(cfg config.Config) (AdminClient, error) {
 	// client doesn't need alerts
-	tgService, err := NewService(nil, cfg.Tg.Key, cfg.Tg.AdminChatID, cfg.Tg.LongPollerTimeout)
+	tgService, err := NewService(nil, cfg.Tg.Key, cfg.Tg.AdminChatID, cfg.Tg.LongPollerTimeout, false)
 	if err != nil {
 		return nil, fmt.Errorf("new tg client: %w", err)
 	}

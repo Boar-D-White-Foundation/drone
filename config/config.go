@@ -37,6 +37,7 @@ type Config struct {
 		Key               string        `yaml:"api_key" json:"-"` // intentionally hidden from logs
 		LongPollerTimeout time.Duration `yaml:"long_poller_timeout"`
 		AdminChatID       int64         `yaml:"admin_chat_id"`
+		LogUpdates        bool          `yaml:"log_updates"`
 	} `yaml:"tg"`
 
 	Rod struct {
