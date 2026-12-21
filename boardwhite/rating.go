@@ -22,7 +22,7 @@ import (
 var estimatedComplexityRe = regexp.MustCompile(`[OoоО]\s?\((.+)\)[^OoоО]*[OoоО]\s?\((.+)\)`)
 
 type solutionKey struct {
-	DayIdx int64 `json:"day_idx"` // subsequent days must have values v, v+1
+	DayIdx int64 `json:"day_idx"`
 	UserID int64 `json:"user_id"`
 }
 
@@ -52,31 +52,7 @@ type solution struct {
 	Update tele.Update `json:"update"`
 }
 
-type statsDayInfo struct {
-	DayIdx      int64     `json:"day_idx"`
-	PublishedAt time.Time `json:"published_at"`
-}
-
-type stats struct {
-	Solutions map[solutionKey]solution `json:"solutions"`
-	DaysInfo  map[int64]statsDayInfo   `json:"days_info"`
-}
-
-func (s *Service) getLastPublishedQuestionDayInfo(tx db.Tx, msgToDayInfoKey string) (statsDayInfo, error) {
-	result := statsDayInfo{DayIdx: -1}
-	msgToDayInfo, err := db.GetJsonDefault(tx, msgToDayInfoKey, make(map[int]statsDayInfo))
-	if err != nil {
-		return statsDayInfo{}, fmt.Errorf("get msgToDayInfo: %w", err)
-	}
-
-	for _, dayInfo := range msgToDayInfo {
-		if dayInfo.DayIdx > result.DayIdx {
-			result = dayInfo
-		}
-	}
-
-	return result, nil
-}
+type solutions map[solutionKey]solution
 
 func okReaction(hasComplexityEstimate bool) tg.Reaction {
 	if hasComplexityEstimate {
@@ -86,27 +62,30 @@ func okReaction(hasComplexityEstimate bool) tg.Reaction {
 }
 
 func (s *Service) makeStatsHandler(
-	pinnedMessagesKey string,
-	msgToDayInfoKey string,
-	statsKey string,
+	daysKey string,
+	solutionsKey string,
 	ratingOpts ratingOpts,
 ) func(context.Context, tele.Context) error {
 	return func(ctx context.Context, c tele.Context) error {
 		update, msg, sender := c.Update(), c.Message(), c.Sender()
-		if msg == nil || sender == nil {
+		if msg == nil || sender == nil || msg.Chat == nil {
 			return nil
 		}
 		if msg.ReplyTo == nil || msg.ReplyTo.Sender.ID != c.Bot().Me.ID {
 			return nil
 		}
 
-		set := tg.SetReactionFor(s.telegram, msg.ID)
+		dest := tg.DestOf(msg)
+		set := tg.SetReactionFor(s.telegram, dest, msg.ID)
 		return s.database.Do(ctx, func(tx db.Tx) error {
-			pinnedIDs, err := db.GetJsonDefault[[]int](tx, pinnedMessagesKey, nil)
+			days, err := getDailyDays(tx, daysKey)
 			if err != nil {
-				return fmt.Errorf("get pinnedIDs: %w", err)
+				return err
 			}
-			if !slices.Contains(pinnedIDs, msg.ReplyTo.ID) {
+			dayPos := slices.IndexFunc(days, func(day dailyDay) bool {
+				return day.ChatID == msg.Chat.ID && day.MessageID == msg.ReplyTo.ID
+			})
+			if dayPos == -1 {
 				return nil
 			}
 
@@ -143,8 +122,8 @@ func (s *Service) makeStatsHandler(
 
 				if s.mediaGenerator != nil {
 					err := s.tasks.postCodeSnippet.Schedule(tx, 1, postCodeSnippetArgs{
+						Dest:       dest,
 						MessageID:  msg.ID,
-						ThreadID:   msg.ThreadID,
 						Submission: submission,
 					})
 					if err != nil {
@@ -159,37 +138,21 @@ func (s *Service) makeStatsHandler(
 				return set(tg.ReactionClown)
 			}
 
-			if msg.ReplyTo.ID != pinnedIDs[len(pinnedIDs)-1] {
+			if dayPos != len(days)-1 {
 				return set(tg.ReactionMoai) // deadline miss
 			}
 
-			stats, err := db.GetJsonDefault[stats](tx, statsKey, stats{})
+			sols, err := db.GetJsonDefault(tx, solutionsKey, make(solutions))
 			if err != nil {
-				return fmt.Errorf("get nc stats: %w", err)
-			}
-			if stats.Solutions == nil {
-				stats.Solutions = make(map[solutionKey]solution)
-			}
-			if stats.DaysInfo == nil {
-				stats.DaysInfo = make(map[int64]statsDayInfo)
-			}
-
-			msgToDayIdx, err := db.GetJsonDefault(tx, msgToDayInfoKey, make(map[int]statsDayInfo))
-			if err != nil {
-				return fmt.Errorf("get msgToDayIdx: %w", err)
-			}
-
-			dayInfo, ok := msgToDayIdx[msg.ReplyTo.ID]
-			if !ok {
-				return nil
+				return fmt.Errorf("get solutions: %w", err)
 			}
 
 			key := solutionKey{
-				DayIdx: dayInfo.DayIdx,
+				DayIdx: days[dayPos].DayIdx,
 				UserID: sender.ID,
 			}
 
-			oldSol, ok := stats.Solutions[key]
+			oldSol, ok := sols[key]
 			hasComplexityEstimate := !ratingOpts.noComplexityEstimations && extractEstimatedComplexity(*msg).isFull()
 			oldSolHasComplexityEstimate := !ratingOpts.noComplexityEstimations && oldSol.Update.Message != nil &&
 				extractEstimatedComplexity(*oldSol.Update.Message).isFull()
@@ -198,10 +161,9 @@ func (s *Service) makeStatsHandler(
 				return set(okReaction(hasComplexityEstimate)) // keep only first solution to not ruin solve time stats
 			}
 
-			stats.Solutions[key] = solution{Update: update}
-			stats.DaysInfo[dayInfo.DayIdx] = dayInfo
-			if err := db.SetJson(tx, statsKey, stats); err != nil {
-				return fmt.Errorf("set stats: %w", err)
+			sols[key] = solution{Update: update}
+			if err := db.SetJson(tx, solutionsKey, sols); err != nil {
+				return fmt.Errorf("set solutions: %w", err)
 			}
 
 			return set(okReaction(hasComplexityEstimate))
@@ -214,32 +176,33 @@ func (s *Service) publishRating(
 	questionsToInclude int,
 	opts ratingOpts,
 	header string,
-	threadID int,
-	msgToDayInfoKey string,
-	statsKey string,
+	dest tg.Dest,
+	daysKey string,
+	solutionsKey string,
 ) error {
 	return s.database.Do(ctx, func(tx db.Tx) error {
-		lastDayInfo, err := s.getLastPublishedQuestionDayInfo(tx, msgToDayInfoKey)
+		days, err := getDailyDays(tx, daysKey)
 		if err != nil {
-			return fmt.Errorf("get last published question: %w", err)
+			return err
 		}
 
-		stats, err := db.GetJson[stats](tx, statsKey)
+		sols, err := db.GetJson[solutions](tx, solutionsKey)
 		switch {
 		case err == nil:
 		case errors.Is(err, db.ErrKeyNotFound):
 			return nil
 		default:
-			return fmt.Errorf("get stats: %w", err)
+			return fmt.Errorf("get solutions: %w", err)
 		}
 
-		rating := buildRating(stats, lastDayInfo.DayIdx-int64(questionsToInclude)+1, lastDayInfo.DayIdx, opts)
+		lastDayIdx := nextDayIdx(days) - 1
+		rating := buildRating(sols, lastDayIdx-int64(questionsToInclude)+1, lastDayIdx, opts)
 		if len(rating.rows) == 0 {
 			slog.Info("rating is empty skipping posting", slog.String("header", header))
 			return nil
 		}
 
-		_, err = s.telegram.SendMarkdownV2(threadID, rating.toMarkdownV2(header))
+		_, err = s.telegram.SendMarkdownV2(dest, rating.toMarkdownV2(header))
 		if err != nil {
 			return fmt.Errorf("send rating: %w", err)
 		}
@@ -309,14 +272,14 @@ func extractEstimatedComplexity(msg tele.Message) complexity {
 	}
 }
 
-func buildRating(stats stats, dayIdxFrom, dayIdxTo int64, opts ratingOpts) rating {
+func buildRating(sols solutions, dayIdxFrom, dayIdxTo int64, opts ratingOpts) rating {
 	type userSolution struct {
 		solutionKey
 		solution
 	}
 
 	userSolutions := make(map[int64][]userSolution)
-	for key, solution := range stats.Solutions {
+	for key, solution := range sols {
 		if !(key.DayIdx >= dayIdxFrom && key.DayIdx <= dayIdxTo) {
 			continue
 		}

@@ -7,6 +7,7 @@ import (
 
 	"github.com/boar-d-white-foundation/drone/db"
 	"github.com/boar-d-white-foundation/drone/iterx"
+	"github.com/boar-d-white-foundation/drone/tg"
 	tele "gopkg.in/telebot.v3"
 )
 
@@ -26,7 +27,7 @@ func (s *Service) generateOborona() (string, error) {
 
 func (s *Service) OnOborona(ctx context.Context, c tele.Context) error {
 	msg, chat := c.Message(), c.Chat()
-	if msg == nil || chat == nil || chat.ID != s.cfg.ChatID {
+	if msg == nil || !s.isAllowedChat(chat) {
 		return nil
 	}
 
@@ -45,7 +46,7 @@ func (s *Service) OnOborona(ctx context.Context, c tele.Context) error {
 			return fmt.Errorf("generate oborona: %w", err)
 		}
 
-		_, err = s.telegram.ReplyWithText(msg.ID, oborona)
+		_, err = s.telegram.ReplyWithText(tg.DestOf(msg), msg.ID, oborona)
 		if err != nil {
 			return fmt.Errorf("reply with oborona: %w", err)
 		}

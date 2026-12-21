@@ -41,7 +41,7 @@ func startDrone(ctx context.Context, cfg config.Config, alerts *alert.Manager) e
 
 	lcClient := leetcode.NewClientFromConfig(cfg)
 
-	tgService, err := tg.NewBoardwhiteServiceFromConfig(cfg, alerts)
+	tgService, err := tg.NewServiceFromConfig(cfg, alerts)
 	if err != nil {
 		return err
 	}
@@ -140,9 +140,9 @@ func registerCronJobs(
 		ctx,
 		alerts,
 		scheduler,
-		"PublishLCChickensDaily",
+		"PublishLCEasyDaily",
 		cfg.LeetcodeDaily.Cron,
-		bw.PublishLCChickensDaily,
+		bw.PublishLCEasyDaily,
 	)
 	if err != nil {
 		return nil, err
@@ -159,9 +159,9 @@ func registerCronJobs(
 		ctx,
 		alerts,
 		scheduler,
-		"PublishLCChickensRating",
+		"PublishLCEasyRating",
 		cfg.LeetcodeDaily.RatingCron,
-		bw.PublishLCChickensRating,
+		bw.PublishLCEasyRating,
 	)
 	if err != nil {
 		return nil, err

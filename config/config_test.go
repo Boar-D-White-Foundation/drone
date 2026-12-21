@@ -1,6 +1,8 @@
 package config
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -44,4 +46,21 @@ func TestConfigOverride(t *testing.T) {
 	assert.NotEmpty(t, cfg.Tg.LongPollerTimeout)
 	assert.NotEqual(t, lcSession, cfg.Leetcode.Session)
 	assert.NotEqual(t, lcCSRF, cfg.Leetcode.CSRF)
+}
+
+func TestConfigUnknownKey(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	err := os.WriteFile(path, []byte("boardwhite:\n  chat_id: 1\n"), 0600)
+	require.NoError(t, err)
+
+	_, err = Load(path)
+	require.ErrorContains(t, err, "chat_id")
+
+	err = os.WriteFile(path, nil, 0600)
+	require.NoError(t, err)
+
+	_, err = Load(path)
+	require.NoError(t, err)
 }

@@ -44,7 +44,7 @@ func TestDrone(t *testing.T) {
 
 	lcClient := leetcode.NewClientFromConfig(cfg)
 
-	tgService, err := tg.NewBoardwhiteServiceFromConfig(cfg, alerts)
+	tgService, err := tg.NewServiceFromConfig(cfg, alerts)
 	require.NoError(t, err)
 
 	database := db.NewBadgerDBFromConfig(cfg)
@@ -64,7 +64,7 @@ func TestDrone(t *testing.T) {
 	err = bw.PublishLCDaily(ctx)
 	require.NoError(t, err)
 
-	err = bw.PublishLCChickensDaily(ctx)
+	err = bw.PublishLCEasyDaily(ctx)
 	require.NoError(t, err)
 
 	err = bw.PublishNCDaily(ctx)
@@ -73,7 +73,7 @@ func TestDrone(t *testing.T) {
 	err = bw.PublishLCRating(ctx)
 	require.NoError(t, err)
 
-	err = bw.PublishLCChickensRating(ctx)
+	err = bw.PublishLCEasyRating(ctx)
 	require.NoError(t, err)
 
 	err = bw.PublishNCRating(ctx)

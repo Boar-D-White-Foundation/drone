@@ -12,12 +12,12 @@ import (
 
 func (s *Service) PublishNCDaily(ctx context.Context) error {
 	return s.database.Do(ctx, func(tx db.Tx) error {
-		lastDayInfo, err := s.getLastPublishedQuestionDayInfo(tx, keyNCPinnedToStatsDayInfo)
+		days, err := getDailyDays(tx, keyNCDays)
 		if err != nil {
-			return fmt.Errorf("get last published nc question: %w", err)
+			return fmt.Errorf("get nc days: %w", err)
 		}
 
-		dayIdx := int((lastDayInfo.DayIdx + 1) % neetcode.QuestionsTotalCount)
+		dayIdx := int(nextDayIdx(days) % neetcode.QuestionsTotalCount)
 		groups, err := neetcode.Groups()
 		if err != nil {
 			return fmt.Errorf("read groups: %w", err)
@@ -55,13 +55,12 @@ func (s *Service) PublishNCDaily(ctx context.Context) error {
 		}
 
 		_, err = s.publishDaily(tx, publishDailyReq{
-			dayIdx:          lastDayInfo.DayIdx + 1,
-			threadID:        s.cfg.LeetcodeThreadID,
-			header:          header,
-			text:            link.String(),
-			stickerID:       stickerID,
-			pinnedMsgsKey:   keyNCPinnedMessages,
-			msgToDayInfoKey: keyNCPinnedToStatsDayInfo,
+			dest:      s.cfg.Leetcode,
+			header:    header,
+			text:      link.String(),
+			stickerID: stickerID,
+			daysKey:   keyNCDays,
+			days:      days,
 		})
 		if err != nil {
 			return fmt.Errorf("publish nc daily: %w", err)
@@ -77,8 +76,8 @@ func (s *Service) PublishNCRating(ctx context.Context) error {
 		35,
 		ratingOpts{},
 		"Neetcode leaderboard (last 35 questions):",
-		s.cfg.LeetcodeThreadID,
-		keyNCPinnedToStatsDayInfo,
-		keyNCStats,
+		s.cfg.Leetcode,
+		keyNCDays,
+		keyNCSolutions,
 	)
 }

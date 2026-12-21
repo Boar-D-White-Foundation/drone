@@ -12,8 +12,8 @@ import (
 )
 
 const (
-	defaultDailyHeader        = "LeetCode Daily Question"
-	defaultDailyChickenHeader = "LeetCode Daily Easy Question"
+	defaultDailyHeader     = "LeetCode Daily Question"
+	defaultDailyEasyHeader = "LeetCode Daily Easy Question"
 )
 
 func (s *Service) PublishLCDaily(ctx context.Context) error {
@@ -28,19 +28,18 @@ func (s *Service) PublishLCDaily(ctx context.Context) error {
 	}
 
 	return s.database.Do(ctx, func(tx db.Tx) error {
-		lastDayInfo, err := s.getLastPublishedQuestionDayInfo(tx, keyLCPinnedToStatsDayInfo)
+		days, err := getDailyDays(tx, keyLCDays)
 		if err != nil {
-			return fmt.Errorf("get last published lc question: %w", err)
+			return fmt.Errorf("get lc days: %w", err)
 		}
 
 		_, err = s.publishDaily(tx, publishDailyReq{
-			dayIdx:          lastDayInfo.DayIdx + 1,
-			threadID:        s.cfg.LeetcodeThreadID,
-			header:          defaultDailyHeader,
-			text:            dailyInfo.Link,
-			stickerID:       stickerID,
-			pinnedMsgsKey:   keyLCPinnedMessages,
-			msgToDayInfoKey: keyLCPinnedToStatsDayInfo,
+			dest:      s.cfg.Leetcode,
+			header:    defaultDailyHeader,
+			text:      dailyInfo.Link,
+			stickerID: stickerID,
+			daysKey:   keyLCDays,
+			days:      days,
 		})
 		if err != nil {
 			return fmt.Errorf("publish lc daily: %w", err)
@@ -56,21 +55,21 @@ func (s *Service) PublishLCRating(ctx context.Context) error {
 		35,
 		ratingOpts{},
 		"Leetcode leaderboard (last 35 questions):",
-		s.cfg.LeetcodeThreadID,
-		keyLCPinnedToStatsDayInfo,
-		keyLCStats,
+		s.cfg.Leetcode,
+		keyLCDays,
+		keyLCSolutions,
 	)
 }
 
-type lcChickenQuestions struct {
+type lcEasyQuestions struct {
 	questions        []leetcode.Question
 	shuffledPosition []int
 }
 
-func newLCChickenQuestions() (lcChickenQuestions, error) {
+func newLCEasyQuestions() (lcEasyQuestions, error) {
 	questions, err := leetcode.Questions()
 	if err != nil {
-		return lcChickenQuestions{}, fmt.Errorf("get lc questions: %w", err)
+		return lcEasyQuestions{}, fmt.Errorf("get lc questions: %w", err)
 	}
 
 	easyQuestions := make([]leetcode.Question, 0)
@@ -91,68 +90,67 @@ func newLCChickenQuestions() (lcChickenQuestions, error) {
 		shuffledPosition[i], shuffledPosition[j] = shuffledPosition[j], shuffledPosition[i]
 	}
 
-	result := lcChickenQuestions{
+	result := lcEasyQuestions{
 		questions:        easyQuestions,
 		shuffledPosition: shuffledPosition,
 	}
 	return result, nil
 }
 
-func (cq *lcChickenQuestions) getNextQuestion(tx db.Tx) (leetcode.Question, error) {
-	idx, err := db.GetJsonDefault[int](tx, keyLCChickensFallbackQuestionIdx, 0)
+func (eq *lcEasyQuestions) getNextQuestion(tx db.Tx) (leetcode.Question, error) {
+	idx, err := db.GetJsonDefault[int](tx, keyLCEasyFallbackQuestionIdx, 0)
 	if err != nil {
 		return leetcode.Question{}, fmt.Errorf("get idx: %w", err)
 	}
 
-	question := cq.questions[cq.shuffledPosition[idx%len(cq.questions)]]
+	question := eq.questions[eq.shuffledPosition[idx%len(eq.questions)]]
 	idx++
-	if err := db.SetJson(tx, keyLCChickensFallbackQuestionIdx, idx); err != nil {
-		return leetcode.Question{}, fmt.Errorf("set keyLCChickensFallbackQuestionIdx: %w", err)
+	if err := db.SetJson(tx, keyLCEasyFallbackQuestionIdx, idx); err != nil {
+		return leetcode.Question{}, fmt.Errorf("set keyLCEasyFallbackQuestionIdx: %w", err)
 	}
 
 	return question, nil
 }
 
-func (s *Service) PublishLCChickensDaily(ctx context.Context) error {
+func (s *Service) PublishLCEasyDaily(ctx context.Context) error {
 	dailyInfo, err := leetcode.GetDailyInfo(ctx)
 	if err != nil {
 		return fmt.Errorf("get link: %w", err)
 	}
 
-	stickerID, err := iterx.PickRandom(s.cfg.DailyChickensStickerIDs)
+	stickerID, err := iterx.PickRandom(s.cfg.DailyEasyStickerIDs)
 	if err != nil {
 		return fmt.Errorf("get sticker: %w", err)
 	}
 
 	return s.database.Do(ctx, func(tx db.Tx) error {
-		lastDayInfo, err := s.getLastPublishedQuestionDayInfo(tx, keyLCChickensPinnedToStatsDayInfo)
+		days, err := getDailyDays(tx, keyLCEasyDays)
 		if err != nil {
-			return fmt.Errorf("get last published lc question: %w", err)
+			return fmt.Errorf("get lc easy days: %w", err)
 		}
 
-		link, err := s.selectLCChickensDailyLink(tx, dailyInfo)
+		link, err := s.selectLCEasyDailyLink(tx, dailyInfo)
 		if err != nil {
 			return fmt.Errorf("select link: %w", err)
 		}
 
 		_, err = s.publishDaily(tx, publishDailyReq{
-			dayIdx:          lastDayInfo.DayIdx + 1,
-			threadID:        s.cfg.LeetcodeChickensThreadID,
-			header:          defaultDailyChickenHeader,
-			text:            link,
-			stickerID:       stickerID,
-			pinnedMsgsKey:   keyLCChickensPinnedMessages,
-			msgToDayInfoKey: keyLCChickensPinnedToStatsDayInfo,
+			dest:      s.cfg.LeetcodeEasy,
+			header:    defaultDailyEasyHeader,
+			text:      link,
+			stickerID: stickerID,
+			daysKey:   keyLCEasyDays,
+			days:      days,
 		})
 		if err != nil {
-			return fmt.Errorf("publish lc checkens daily: %w", err)
+			return fmt.Errorf("publish lc easy daily: %w", err)
 		}
 
 		return nil
 	})
 }
 
-func (s *Service) selectLCChickensDailyLink(
+func (s *Service) selectLCEasyDailyLink(
 	tx db.Tx,
 	dailyInfo leetcode.DailyInfo,
 ) (string, error) {
@@ -162,7 +160,7 @@ func (s *Service) selectLCChickensDailyLink(
 	}
 
 	slog.Info("daily is not easy, selecting fallback")
-	question, err := s.lcChickenQuestions.getNextQuestion(tx)
+	question, err := s.lcEasyQuestions.getNextQuestion(tx)
 	if err != nil {
 		return "", fmt.Errorf("get fallback question: %w", err)
 	}
@@ -170,14 +168,14 @@ func (s *Service) selectLCChickensDailyLink(
 	return question.Link, nil
 }
 
-func (s *Service) PublishLCChickensRating(ctx context.Context) error {
+func (s *Service) PublishLCEasyRating(ctx context.Context) error {
 	return s.publishRating(
 		ctx,
 		35,
 		ratingOpts{noComplexityEstimations: true},
 		"Leetcode easy leaderboard (last 35 questions):",
-		s.cfg.LeetcodeChickensThreadID,
-		keyLCChickensPinnedToStatsDayInfo,
-		keyLCChickensStats,
+		s.cfg.LeetcodeEasy,
+		keyLCEasyDays,
+		keyLCEasySolutions,
 	)
 }

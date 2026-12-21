@@ -10,14 +10,19 @@ import (
 	tele "gopkg.in/telebot.v3"
 )
 
+func greetedUsersKey(chatID int64) string {
+	return fmt.Sprintf("boardwhite:greetings:%d:greeted_users", chatID)
+}
+
 func (s *Service) OnGreetJoinedUser(ctx context.Context, c tele.Context) error {
 	msg, chat := c.Message(), c.Chat()
-	if msg == nil || msg.UserJoined == nil || msg.UserJoined.IsBot || chat == nil || chat.ID != s.cfg.ChatID {
+	if msg == nil || msg.UserJoined == nil || msg.UserJoined.IsBot || !s.isAllowedChat(chat) {
 		return nil
 	}
 
+	key := greetedUsersKey(chat.ID)
 	return s.database.Do(ctx, func(tx db.Tx) error {
-		greetedUsers, err := db.GetJsonDefault(tx, keyOnJoinGreetedUsers, make(map[int64]struct{}))
+		greetedUsers, err := db.GetJsonDefault(tx, key, make(map[int64]struct{}))
 		if err != nil {
 			return fmt.Errorf("get greetedUsers: %w", err)
 		}
@@ -36,14 +41,14 @@ func (s *Service) OnGreetJoinedUser(ctx context.Context, c tele.Context) error {
 
 		username := tg.BuildMentionMarkdownV2(*msg.UserJoined)
 		greetMessage := fmt.Sprintf(template, username)
-		_, err = s.telegram.SendMarkdownV2(s.cfg.FloodThreadID, greetMessage)
+		_, err = s.telegram.SendMarkdownV2(tg.DestOf(msg), greetMessage)
 		if err != nil {
 			return fmt.Errorf("greet user: %w", err)
 		}
 
 		greetedUsers[msg.UserJoined.ID] = struct{}{}
-		if err := db.SetJson(tx, keyOnJoinGreetedUsers, greetedUsers); err != nil {
-			return fmt.Errorf("set keyOnJoinGreetedUsers: %w", err)
+		if err := db.SetJson(tx, key, greetedUsers); err != nil {
+			return fmt.Errorf("set %q: %w", key, err)
 		}
 
 		return nil

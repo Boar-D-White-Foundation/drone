@@ -14,11 +14,13 @@ media_generator:
   javahighlight_url: "http://javahighlight:3002"
   rod_downloads_folder: "/opt/drone/data/rod/downloads"
 boardwhite:
-  chat_id: -1001640461540
-  leetcode_thread_id: 10095
-  leetcode_chickens_thread_id: 372377
-  flood_thread_id: 11214
-  interviews_thread_id: 10100
+  allowed_chat_ids:
+    - -1005747246275 # ultra
+    - -1005993107678 # easy
+  leetcode:
+    chat_id: -1005747246275
+  leetcode_easy:
+    chat_id: -1005993107678
 leetcode:
   session: ""
   csrf: ""
@@ -91,7 +93,7 @@ daily_sticker_ids:
   - "CAACAgIAAxkBAAEMy2tm4dzBiEMyfSySk0Yz1alJkAnA6QACFAADijc4AAGtl5dISqHmiDYE"
   - "CAACAgIAAxkBAAEMy21m4dzIhzMt40UoBmQN2_nl4DU5RQACHQADijc4AAEw0RBgpCTPAAE2BA"
   - "CAACAgIAAxkBAAEN0KxnszRWYnQGKuITb5uhW00yq_u7DAACbzIAAnpYaUlN0SYlfsk_PDYE"
-daily_chickens_sticker_ids:
+daily_easy_sticker_ids:
   - "CAACAgIAAxkBAAEMTMpmantz_jdQCBVWX7lGvMFzY3yJ2gACMgADWQxTEhiWxOGOtE5QNQQ"
   - "CAACAgIAAxkBAAEMTMxmant7DMxWMkuJlukfW18he0bWxwACxxIAAvx1yUuVMRcMrNODDzUE"
   - "CAACAgIAAxkBAAEMTM5manuKl9lgOtH4liLjJVwS9mShGAACbT4AAryw4Ej5B_iT5iPh-jUE"

@@ -6,10 +6,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestLCChickenQuestions(t *testing.T) {
+func TestLCEasyQuestions(t *testing.T) {
 	t.Parallel()
 
-	questions, err := newLCChickenQuestions()
+	questions, err := newLCEasyQuestions()
 	require.NoError(t, err)
 	require.NotEmpty(t, questions.questions)
 	require.NotEmpty(t, questions.shuffledPosition)
@@ -25,7 +25,7 @@ func TestLCChickenQuestions(t *testing.T) {
 	}
 
 	for i := 0; i < 10; i++ {
-		repeatedQuestions, err := newLCChickenQuestions()
+		repeatedQuestions, err := newLCEasyQuestions()
 		require.NoError(t, err)
 		require.Equal(t, questions.shuffledPosition, repeatedQuestions.shuffledPosition)
 	}

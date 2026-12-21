@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log/slog"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -14,23 +15,19 @@ import (
 	"github.com/boar-d-white-foundation/drone/leetcode"
 	"github.com/boar-d-white-foundation/drone/media"
 	"github.com/boar-d-white-foundation/drone/tg"
+	tele "gopkg.in/telebot.v3"
 )
 
 const (
-	keyLCPinnedMessages       = "boardwhite:leetcode:pinned_messages"
-	keyLCPinnedToStatsDayInfo = "boardwhite:leetcode:pinned_to_stats_day_info"
-	keyLCStats                = "boardwhite:leetcode:stats"
+	keyLCDays      = "boardwhite:leetcode:days"
+	keyLCSolutions = "boardwhite:leetcode:solutions"
 
-	keyLCChickensPinnedMessages       = "boardwhite:leetcode_chickens:pinned_messages"
-	keyLCChickensPinnedToStatsDayInfo = "boardwhite:leetcode_chickens:pinned_to_stats_day_info"
-	keyLCChickensStats                = "boardwhite:leetcode_chickens:stats"
-	keyLCChickensFallbackQuestionIdx  = "boardwhite:leetcode_chickens:fallback_question_idx"
+	keyLCEasyDays                = "boardwhite:leetcode_easy:days"
+	keyLCEasySolutions           = "boardwhite:leetcode_easy:solutions"
+	keyLCEasyFallbackQuestionIdx = "boardwhite:leetcode_easy:fallback_question_idx"
 
-	keyNCPinnedMessages       = "boardwhite:neetcode:pinned_messages"
-	keyNCPinnedToStatsDayInfo = "boardwhite:neetcode:pinned_to_stats_day_info"
-	keyNCStats                = "boardwhite:neetcode:stats"
-
-	keyOnJoinGreetedUsers = "boardwhite:on_join_greeted_users"
+	keyNCDays      = "boardwhite:neetcode:days"
+	keyNCSolutions = "boardwhite:neetcode:solutions"
 
 	keyOboronaLastGeneratedAt = "boardwhite:oborona:last_generated_at"
 
@@ -48,20 +45,19 @@ type MockConfig struct {
 }
 
 type Config struct {
-	ChatID                     int64
-	LeetcodeThreadID           int
-	LeetcodeChickensThreadID   int
+	AllowedChatIDs             []int64
+	Leetcode                   tg.Dest
+	LeetcodeEasy               tg.Dest
+	Interviews                 tg.Dest
 	DailyStickersIDs           []string
-	DailyChickensStickerIDs    []string
+	DailyEasyStickerIDs        []string
 	DpStickerID                string
 	Mocks                      map[string]MockConfig
-	FloodThreadID              int
 	GreetingsNewUsersTemplates []string
 	GreetingsOldUsersTemplates []string
 	OboronaPeriod              time.Duration
 	OboronaTemplate            string
 	OboronaWords               [][]string
-	InterviewsThreadID         int
 }
 
 type tasks struct {
@@ -69,15 +65,15 @@ type tasks struct {
 }
 
 type Service struct {
-	cfg                Config
-	tasks              tasks
-	database           db.DB
-	telegram           tg.Client
-	lcChickenQuestions lcChickenQuestions
-	alerts             *alert.Manager
-	mediaGenerator     *media.Generator // can be nil
-	lcClient           *leetcode.Client
-	vcLinkRe           *regexp.Regexp
+	cfg             Config
+	tasks           tasks
+	database        db.DB
+	telegram        tg.Client
+	lcEasyQuestions lcEasyQuestions
+	alerts          *alert.Manager
+	mediaGenerator  *media.Generator // can be nil
+	lcClient        *leetcode.Client
+	vcLinkRe        *regexp.Regexp
 }
 
 func NewService(
@@ -89,20 +85,20 @@ func NewService(
 	lcClient *leetcode.Client,
 	vcLinkRe *regexp.Regexp,
 ) (*Service, error) {
-	questions, err := newLCChickenQuestions()
+	questions, err := newLCEasyQuestions()
 	if err != nil {
-		return nil, fmt.Errorf("load lcChickenQuestions: %w", err)
+		return nil, fmt.Errorf("load lcEasyQuestions: %w", err)
 	}
 
 	return &Service{
-		cfg:                cfg,
-		database:           database,
-		telegram:           telegram,
-		lcChickenQuestions: questions,
-		alerts:             alerts,
-		mediaGenerator:     mediaGenerator,
-		lcClient:           lcClient,
-		vcLinkRe:           vcLinkRe,
+		cfg:             cfg,
+		database:        database,
+		telegram:        telegram,
+		lcEasyQuestions: questions,
+		alerts:          alerts,
+		mediaGenerator:  mediaGenerator,
+		lcClient:        lcClient,
+		vcLinkRe:        vcLinkRe,
 	}, nil
 }
 
@@ -131,78 +127,94 @@ func NewServiceFromConfig(
 		strings.Replace(cfg.VC.Domain, ".", `\.`, -1),
 	))
 	serviceCfg := Config{
-		ChatID:                     cfg.Boardwhite.ChatID,
-		LeetcodeThreadID:           cfg.Boardwhite.LeetCodeThreadID,
-		LeetcodeChickensThreadID:   cfg.Boardwhite.LeetcodeChickensThreadID,
+		AllowedChatIDs:             cfg.Boardwhite.AllowedChatIDs,
+		Leetcode:                   tg.Dest(cfg.Boardwhite.Leetcode),
+		LeetcodeEasy:               tg.Dest(cfg.Boardwhite.LeetcodeEasy),
+		Interviews:                 tg.Dest(cfg.Boardwhite.Interviews),
 		DailyStickersIDs:           cfg.DailyStickerIDs,
-		DailyChickensStickerIDs:    cfg.DailyChickensStickerIDs,
+		DailyEasyStickerIDs:        cfg.DailyEasyStickerIDs,
 		DpStickerID:                cfg.DPStickerID,
 		Mocks:                      mocks,
-		FloodThreadID:              cfg.Boardwhite.FloodThreadID,
 		GreetingsNewUsersTemplates: cfg.GreetingsNewUsersTemplates,
 		GreetingsOldUsersTemplates: cfg.GreetingsOldUsersTemplates,
 		OboronaPeriod:              cfg.Oborona.Period,
 		OboronaTemplate:            cfg.Oborona.Template,
 		OboronaWords:               cfg.Oborona.Words,
-		InterviewsThreadID:         cfg.Boardwhite.InterviewsThreadID,
 	}
 	return NewService(serviceCfg, telegram, database, alerts, mediaGenerator, lcClient, vcLinkRe)
 }
 
+func (s *Service) isAllowedChat(chat *tele.Chat) bool {
+	return chat != nil && slices.Contains(s.cfg.AllowedChatIDs, chat.ID)
+}
+
+type dailyDay struct {
+	DayIdx      int64     `json:"day_idx"` // subsequent days must have values v, v+1
+	ChatID      int64     `json:"chat_id"`
+	MessageID   int       `json:"message_id"`
+	PublishedAt time.Time `json:"published_at"`
+}
+
+// last day is considered active
+func getDailyDays(tx db.Tx, daysKey string) ([]dailyDay, error) {
+	days, err := db.GetJsonDefault[[]dailyDay](tx, daysKey, nil)
+	if err != nil {
+		return nil, fmt.Errorf("get key %s: %w", daysKey, err)
+	}
+
+	return days, nil
+}
+
+func nextDayIdx(days []dailyDay) int64 {
+	if len(days) == 0 {
+		return 0
+	}
+
+	return days[len(days)-1].DayIdx + 1
+}
+
 type publishDailyReq struct {
-	dayIdx          int64
-	threadID        int
-	header          string
-	text            string
-	stickerID       string
-	pinnedMsgsKey   string
-	msgToDayInfoKey string
+	dest      tg.Dest
+	header    string
+	text      string
+	stickerID string
+	daysKey   string
+	days      []dailyDay
 }
 
 func (s *Service) publishDaily(tx db.Tx, req publishDailyReq) (int, error) {
-	pinnedIDs, err := db.GetJsonDefault[[]int](tx, req.pinnedMsgsKey, nil)
-	if err != nil {
-		return 0, fmt.Errorf("get key %s: %w", req.pinnedMsgsKey, err)
-	}
-	if len(pinnedIDs) > 0 {
-		// last is considered active
-		err = s.telegram.Unpin(pinnedIDs[len(pinnedIDs)-1])
+	days := req.days
+	if len(days) > 0 {
+		last := days[len(days)-1]
+		err := s.telegram.Unpin(tg.Dest{ChatID: last.ChatID}, last.MessageID)
 		if err != nil {
 			slog.Error("err unpin", slog.Any("err", err))
 		}
 	}
 
-	messageID, err := s.telegram.SendSpoilerLink(req.threadID, req.header, req.text)
+	messageID, err := s.telegram.SendSpoilerLink(req.dest, req.header, req.text)
 	if err != nil {
 		return 0, fmt.Errorf("send daily: %w", err)
 	}
 
-	_, err = s.telegram.SendSticker(req.threadID, req.stickerID)
+	_, err = s.telegram.SendSticker(req.dest, req.stickerID)
 	if err != nil {
 		return 0, fmt.Errorf("send sticker: %w", err)
 	}
 
-	err = s.telegram.Pin(messageID)
+	err = s.telegram.Pin(req.dest, messageID)
 	if err != nil {
 		return 0, fmt.Errorf("pin: %w", err)
 	}
 
-	pinnedIDs = append(pinnedIDs, messageID)
-	if err := db.SetJson(tx, req.pinnedMsgsKey, pinnedIDs); err != nil {
-		return 0, fmt.Errorf("set key %s: %w", req.pinnedMsgsKey, err)
-	}
-
-	msgToDayInfo, err := db.GetJsonDefault(tx, req.msgToDayInfoKey, make(map[int]statsDayInfo))
-	if err != nil {
-		return 0, fmt.Errorf("get msgToDayInfo: %w", err)
-	}
-
-	msgToDayInfo[messageID] = statsDayInfo{
-		DayIdx:      req.dayIdx,
+	days = append(days, dailyDay{
+		DayIdx:      nextDayIdx(days),
+		ChatID:      req.dest.ChatID,
+		MessageID:   messageID,
 		PublishedAt: time.Now(),
-	}
-	if err := db.SetJson(tx, req.msgToDayInfoKey, msgToDayInfo); err != nil {
-		return 0, fmt.Errorf("set msgToDayInfo: %w", err)
+	})
+	if err := db.SetJson(tx, req.daysKey, days); err != nil {
+		return 0, fmt.Errorf("set key %s: %w", req.daysKey, err)
 	}
 
 	return messageID, nil

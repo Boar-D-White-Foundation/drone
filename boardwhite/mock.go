@@ -10,6 +10,7 @@ import (
 
 	"github.com/boar-d-white-foundation/drone/db"
 	"github.com/boar-d-white-foundation/drone/iterx"
+	"github.com/boar-d-white-foundation/drone/tg"
 	tele "gopkg.in/telebot.v3"
 )
 
@@ -19,7 +20,7 @@ func mockKey(username string) string {
 
 func (s *Service) OnMock(ctx context.Context, c tele.Context) error {
 	msg, sender, chat := c.Message(), c.Sender(), c.Chat()
-	if msg == nil || sender == nil || chat == nil || chat.ID != s.cfg.ChatID {
+	if msg == nil || sender == nil || !s.isAllowedChat(chat) {
 		return nil
 	}
 
@@ -49,7 +50,7 @@ func (s *Service) OnMock(ctx context.Context, c tele.Context) error {
 			return fmt.Errorf("pick random sticker: %w", err)
 		}
 
-		_, err = s.telegram.ReplyWithSticker(msg.ID, stickerID)
+		_, err = s.telegram.ReplyWithSticker(tg.DestOf(msg), msg.ID, stickerID)
 		if err != nil {
 			return fmt.Errorf("reply with sticker: %w", err)
 		}
