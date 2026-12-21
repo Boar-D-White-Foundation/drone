@@ -64,10 +64,10 @@ type Config struct {
 	} `yaml:"vc"`
 
 	Boardwhite struct {
-		AllowedChatIDs []int64 `yaml:"allowed_chat_ids"`
-		Leetcode       Dest    `yaml:"leetcode"`
-		LeetcodeEasy   Dest    `yaml:"leetcode_easy"`
-		Interviews     Dest    `yaml:"interviews"`
+		CommunityID  int64 `yaml:"community_id"`
+		Leetcode     Dest  `yaml:"leetcode"`
+		LeetcodeEasy Dest  `yaml:"leetcode_easy"`
+		Interviews   Dest  `yaml:"interviews"`
 	} `yaml:"boardwhite"`
 
 	Leetcode struct {
@@ -157,8 +157,8 @@ func Load(filename string) (Config, error) {
 }
 
 func (cfg Config) validate() error {
-	if len(cfg.Boardwhite.AllowedChatIDs) == 0 {
-		return errors.New("boardwhite.allowed_chat_ids must not be empty")
+	if cfg.Boardwhite.CommunityID == 0 {
+		return errors.New("boardwhite.community_id must be set")
 	}
 	if cfg.Boardwhite.Leetcode.ChatID == 0 {
 		return errors.New("boardwhite.leetcode.chat_id must be set")

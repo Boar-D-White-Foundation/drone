@@ -20,8 +20,11 @@ func mockKey(username string) string {
 
 func (s *Service) OnMock(ctx context.Context, c tele.Context) error {
 	msg, sender, chat := c.Message(), c.Sender(), c.Chat()
-	if msg == nil || sender == nil || !s.isAllowedChat(chat) {
+	if msg == nil || sender == nil {
 		return nil
+	}
+	if allowed, err := s.isAllowedChat(ctx, chat); err != nil || !allowed {
+		return err
 	}
 
 	username := sender.Username

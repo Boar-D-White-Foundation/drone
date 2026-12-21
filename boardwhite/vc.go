@@ -12,8 +12,11 @@ import (
 
 func (s *Service) OnGenerateVCPdf(ctx context.Context, c tele.Context) error {
 	msg, chat := c.Message(), c.Chat()
-	if msg == nil || !s.isAllowedChat(chat) {
+	if msg == nil {
 		return nil
+	}
+	if allowed, err := s.isAllowedChat(ctx, chat); err != nil || !allowed {
+		return err
 	}
 
 	cmdPrefix := "/pdf"

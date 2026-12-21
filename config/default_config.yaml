@@ -14,9 +14,7 @@ media_generator:
   javahighlight_url: "http://javahighlight:3002"
   rod_downloads_folder: "/opt/drone/data/rod/downloads"
 boardwhite:
-  allowed_chat_ids:
-    - -1005747246275 # ultra
-    - -1005993107678 # easy
+  community_id: 1092395145784
   leetcode:
     chat_id: -1005747246275
   leetcode_easy:
