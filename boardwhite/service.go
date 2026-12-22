@@ -50,6 +50,7 @@ type MockConfig struct {
 
 type Config struct {
 	CommunityID                int64
+	OldChatID                  int64
 	Leetcode                   tg.Dest
 	LeetcodeEasy               tg.Dest
 	Interviews                 tg.Dest
@@ -132,6 +133,7 @@ func NewServiceFromConfig(
 	))
 	serviceCfg := Config{
 		CommunityID:                cfg.Boardwhite.CommunityID,
+		OldChatID:                  cfg.Boardwhite.OldChatID,
 		Leetcode:                   tg.Dest(cfg.Boardwhite.Leetcode),
 		LeetcodeEasy:               tg.Dest(cfg.Boardwhite.LeetcodeEasy),
 		Interviews:                 tg.Dest(cfg.Boardwhite.Interviews),

@@ -17,28 +17,32 @@ func (s *Service) RegisterHandlers(ctx context.Context, registry tg.HandlerRegis
 	)
 	ncStatsHandler := s.makeStatsHandler(keyNCDays, keyNCSolutions, ratingOpts{})
 
-	registry.RegisterHandler(tele.OnUserJoined, "OnGreetJoinedUser", withContext(ctx, s.OnGreetJoinedUser))
+	registry.RegisterHandler(tele.OnUserJoined, "OnGreetJoinedUser", s.handler(ctx, s.OnGreetJoinedUser))
 	registry.RegisterHandler(
-		tele.OnCommunityChatJoined, "OnGreetCommunityJoinedUser", withContext(ctx, s.OnGreetJoinedUser),
+		tele.OnCommunityChatJoined, "OnGreetCommunityJoinedUser", s.handler(ctx, s.OnGreetJoinedUser),
 	)
 
-	registry.RegisterHandler(tele.OnText, "OnLeetCodeUpdateText", withContext(ctx, lcStatsHandler))
-	registry.RegisterHandler(tele.OnPhoto, "OnLeetCodeUpdatePhoto", withContext(ctx, lcStatsHandler))
-	registry.RegisterHandler(tele.OnText, "OnLeetCodeEasyUpdateText", withContext(ctx, lcEasyStatsHandler))
-	registry.RegisterHandler(tele.OnPhoto, "OnLeetCodeEasyUpdatePhoto", withContext(ctx, lcEasyStatsHandler))
-	registry.RegisterHandler(tele.OnText, "OnNeetCodeUpdateText", withContext(ctx, ncStatsHandler))
-	registry.RegisterHandler(tele.OnPhoto, "OnNeetCodeUpdatePhoto", withContext(ctx, ncStatsHandler))
-	registry.RegisterHandler(tele.OnText, "OnMock", withContext(ctx, s.OnMock))
-	registry.RegisterHandler(tele.OnPinned, "OnBotPinned", withContext(ctx, s.OnBotPinned))
-	registry.RegisterHandler(tele.OnText, "OnGenerateVCPdf", withContext(ctx, s.OnGenerateVCPdf))
-	registry.RegisterHandler(tele.OnText, "OnPostTwitterEmbed", withContext(ctx, s.OnPostTwitterEmbed))
-	registry.RegisterHandler(tele.OnText, "OnOborona", withContext(ctx, s.OnOborona))
-	registry.RegisterHandler(tele.OnText, "OnUpdateOkr", withContext(ctx, s.OnUpdateOkr))
-	registry.RegisterHandler(tele.OnText, "OnRemoveOkr", withContext(ctx, s.OnRemoveOkr))
+	registry.RegisterHandler(tele.OnText, "OnLeetCodeUpdateText", s.handler(ctx, lcStatsHandler))
+	registry.RegisterHandler(tele.OnPhoto, "OnLeetCodeUpdatePhoto", s.handler(ctx, lcStatsHandler))
+	registry.RegisterHandler(tele.OnText, "OnLeetCodeEasyUpdateText", s.handler(ctx, lcEasyStatsHandler))
+	registry.RegisterHandler(tele.OnPhoto, "OnLeetCodeEasyUpdatePhoto", s.handler(ctx, lcEasyStatsHandler))
+	registry.RegisterHandler(tele.OnText, "OnNeetCodeUpdateText", s.handler(ctx, ncStatsHandler))
+	registry.RegisterHandler(tele.OnPhoto, "OnNeetCodeUpdatePhoto", s.handler(ctx, ncStatsHandler))
+	registry.RegisterHandler(tele.OnText, "OnMock", s.handler(ctx, s.OnMock))
+	registry.RegisterHandler(tele.OnPinned, "OnBotPinned", s.handler(ctx, s.OnBotPinned))
+	registry.RegisterHandler(tele.OnText, "OnGenerateVCPdf", s.handler(ctx, s.OnGenerateVCPdf))
+	registry.RegisterHandler(tele.OnText, "OnPostTwitterEmbed", s.handler(ctx, s.OnPostTwitterEmbed))
+	registry.RegisterHandler(tele.OnText, "OnOborona", s.handler(ctx, s.OnOborona))
+	registry.RegisterHandler(tele.OnText, "OnUpdateOkr", s.handler(ctx, s.OnUpdateOkr))
+	registry.RegisterHandler(tele.OnText, "OnRemoveOkr", s.handler(ctx, s.OnRemoveOkr))
 }
 
-func withContext(ctx context.Context, f func(context.Context, tele.Context) error) tele.HandlerFunc {
+func (s *Service) handler(ctx context.Context, f func(context.Context, tele.Context) error) tele.HandlerFunc {
 	return func(c tele.Context) error {
+		if chat := c.Chat(); chat != nil && chat.ID == s.cfg.OldChatID {
+			return nil
+		}
+
 		return f(ctx, c)
 	}
 }
