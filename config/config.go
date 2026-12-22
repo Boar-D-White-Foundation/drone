@@ -65,6 +65,7 @@ type Config struct {
 
 	Boardwhite struct {
 		CommunityID  int64 `yaml:"community_id"`
+		OldChatID    int64 `yaml:"old_chat_id"`
 		Leetcode     Dest  `yaml:"leetcode"`
 		LeetcodeEasy Dest  `yaml:"leetcode_easy"`
 		Interviews   Dest  `yaml:"interviews"`

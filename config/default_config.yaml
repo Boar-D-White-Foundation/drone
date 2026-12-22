@@ -15,6 +15,7 @@ media_generator:
   rod_downloads_folder: "/opt/drone/data/rod/downloads"
 boardwhite:
   community_id: 1092395145784
+  old_chat_id: -1001640461540
   leetcode:
     chat_id: -1005747246275
   leetcode_easy:
