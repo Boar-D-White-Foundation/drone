@@ -96,7 +96,11 @@ func (s *Service) makeStatsHandler(
 					return set(tg.ReactionClown)
 				}
 
-				submissionID := leetcode.SubmissionID(match[1])
+				submissionID, err := leetcode.ParseSubmissionID(match[1])
+				if err != nil {
+					return set(tg.ReactionClown)
+				}
+
 				backoff := retry.LinearBackoff{
 					Delay:       time.Millisecond * 50,
 					MaxAttempts: 3,
