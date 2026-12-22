@@ -15,12 +15,9 @@ import (
 const greetingsCooldown = 24 * time.Hour
 
 func (s *Service) OnGreetJoinedUser(ctx context.Context, c tele.Context) error {
-	msg, chat := c.Message(), c.Chat()
+	msg := c.Message()
 	if msg == nil {
 		return nil
-	}
-	if allowed, err := s.isAllowedChat(ctx, chat); err != nil || !allowed {
-		return err
 	}
 
 	// joins from a community come without new_chat_members, the joined user is the message author

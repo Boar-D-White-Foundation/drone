@@ -13,12 +13,9 @@ import (
 var twitterLinkRe = regexp.MustCompile(`(https?://)?(www\.)?\b(x\.com|twitter\.com)/[-a-zA-Z0-9@:%_+~#?&/=]+`)
 
 func (s *Service) OnPostTwitterEmbed(ctx context.Context, c tele.Context) error {
-	msg, chat := c.Message(), c.Chat()
+	msg := c.Message()
 	if msg == nil {
 		return nil
-	}
-	if allowed, err := s.isAllowedChat(ctx, chat); err != nil || !allowed {
-		return err
 	}
 
 	matchedTwitterLinks := twitterLinkRe.FindStringSubmatch(msg.Text)

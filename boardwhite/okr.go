@@ -141,12 +141,9 @@ func (s *Service) OnUpdateOkr(ctx context.Context, c tele.Context) error {
 		return nil
 	}
 
-	msg, chat, update := c.Message(), c.Chat(), c.Update()
+	msg, update := c.Message(), c.Update()
 	if msg == nil || msg.IsForwarded() {
 		return nil
-	}
-	if allowed, err := s.isAllowedChat(ctx, chat); err != nil || !allowed {
-		return err
 	}
 	if strings.HasPrefix(msg.Text, okrRemoveCommand) {
 		return nil
@@ -189,9 +186,6 @@ func (s *Service) OnRemoveOkr(ctx context.Context, c tele.Context) error {
 	msg, chat := c.Message(), c.Chat()
 	if msg == nil {
 		return nil
-	}
-	if allowed, err := s.isAllowedChat(ctx, chat); err != nil || !allowed {
-		return err
 	}
 	if !strings.HasPrefix(msg.Text, okrRemoveCommand) {
 		return nil

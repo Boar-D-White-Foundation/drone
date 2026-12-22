@@ -26,12 +26,9 @@ func (s *Service) generateOborona() (string, error) {
 }
 
 func (s *Service) OnOborona(ctx context.Context, c tele.Context) error {
-	msg, chat := c.Message(), c.Chat()
+	msg := c.Message()
 	if msg == nil {
 		return nil
-	}
-	if allowed, err := s.isAllowedChat(ctx, chat); err != nil || !allowed {
-		return err
 	}
 
 	return s.database.Do(ctx, func(tx db.Tx) error {

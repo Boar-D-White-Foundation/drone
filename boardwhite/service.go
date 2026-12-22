@@ -1,7 +1,6 @@
 package boardwhite
 
 import (
-	"context"
 	"fmt"
 	"log/slog"
 	"regexp"
@@ -15,7 +14,6 @@ import (
 	"github.com/boar-d-white-foundation/drone/leetcode"
 	"github.com/boar-d-white-foundation/drone/media"
 	"github.com/boar-d-white-foundation/drone/tg"
-	tele "gopkg.in/telebot.v4"
 )
 
 const (
@@ -148,52 +146,6 @@ func NewServiceFromConfig(
 		OboronaWords:               cfg.Oborona.Words,
 	}
 	return NewService(serviceCfg, telegram, database, alerts, mediaGenerator, lcClient, vcLinkRe)
-}
-
-const recheckPeriodChatCommunity = 30 * 24 * time.Hour
-
-type chatCommunity struct {
-	CommunityID int64     `json:"community_id"`
-	CheckedAt   time.Time `json:"checked_at"`
-}
-
-func (s *Service) isAllowedChat(ctx context.Context, chat *tele.Chat) (bool, error) {
-	if chat == nil || chat.Type == tele.ChatPrivate {
-		return false, nil
-	}
-
-	allowed := false
-	err := s.database.Do(ctx, func(tx db.Tx) error {
-		communities, err := db.GetJsonDefault(tx, keyChatCommunities, make(map[int64]chatCommunity))
-		if err != nil {
-			return fmt.Errorf("get chat communities: %w", err)
-		}
-
-		cached, ok := communities[chat.ID]
-		if !ok || time.Since(cached.CheckedAt) >= recheckPeriodChatCommunity {
-			communityID, err := s.telegram.ChatCommunityID(tg.Dest{ChatID: chat.ID})
-			if err != nil {
-				return fmt.Errorf("get chat community: %w", err)
-			}
-
-			cached = chatCommunity{
-				CommunityID: communityID,
-				CheckedAt:   time.Now(),
-			}
-			communities[chat.ID] = cached
-			if err := db.SetJson(tx, keyChatCommunities, communities); err != nil {
-				return fmt.Errorf("set chat communities: %w", err)
-			}
-		}
-
-		allowed = cached.CommunityID == s.cfg.CommunityID
-		return nil
-	})
-	if err != nil {
-		return false, err
-	}
-
-	return allowed, nil
 }
 
 type dailyDay struct {
