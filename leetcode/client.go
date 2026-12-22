@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/boar-d-white-foundation/drone/config"
@@ -208,6 +209,19 @@ type submission struct {
 }
 
 type SubmissionID string
+
+// leetcode mobile app shares links with the id overflown as int32, so it comes negative
+func ParseSubmissionID(raw string) (SubmissionID, error) {
+	id, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil {
+		return "", fmt.Errorf("parse submission id %q: %w", raw, err)
+	}
+	if id < 0 {
+		id += 1 << 32
+	}
+
+	return SubmissionID(strconv.FormatInt(id, 10)), nil
+}
 
 func (sid SubmissionID) String() string {
 	return string(sid)

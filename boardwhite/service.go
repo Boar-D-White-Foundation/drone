@@ -40,7 +40,7 @@ const (
 )
 
 var (
-	lcSubmissionRe = regexp.MustCompile(`https://leetcode\.com.*/submissions/(?:detail/)?(?P<submissionID>\d+)`)
+	lcSubmissionRe = regexp.MustCompile(`https://leetcode\.com.*/submissions/(?:detail/)?(?P<submissionID>-?\d+)`)
 )
 
 type MockConfig struct {
